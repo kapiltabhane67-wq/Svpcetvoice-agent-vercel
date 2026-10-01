@@ -5,8 +5,10 @@ import { Router } from 'express';
 import multer from 'multer';
 import { createApplicationDraft, findApplication, listApplications, publicApplication, updateApplication } from '../services/applications.js';
 import { extractApplicationDocuments } from '../services/gemini.js';
+import { requireRoles } from '../auth/security.js';
 
 const router = Router();
+router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
 const uploadDirectory = path.resolve(process.env.UPLOADS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads'));
 const useBlobStorage = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 const useMemoryUploads = Boolean(process.env.VERCEL || useBlobStorage);
@@ -57,7 +59,7 @@ router.post('/draft', async (req, res) => {
   }
 });
 
-router.get('/', async (_req, res) => {
+router.get('/', requireRoles('staff','admin'), async (_req, res) => {
   try {
     const applications = await listApplications();
     return res.json(applications.map(publicApplication));

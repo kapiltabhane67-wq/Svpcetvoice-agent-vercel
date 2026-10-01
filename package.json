@@ -6,15 +6,44 @@
     "dev": "concurrently \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
     "start": "npm --prefix server start",
     "build": "npm --prefix client install && npm --prefix client run build",
-    "start:prod": "npm run build && npm --prefix server start"
+    "start:prod": "npm run build && npm --prefix server start",
+    "test": "node --test",
+    "test:baseline": "node --test tests/baseline/*.test.js",
+    "test:knowledge": "node --test tests/knowledge/*.test.js",
+    "test:normalization": "node --test tests/normalization/*.test.js",
+    "knowledge:migrate": "node server/db/migrateKnowledge.js",
+    "knowledge:doctor": "node server/scripts/knowledgeDoctor.js",
+    "knowledge:validate": "node server/scripts/validateKnowledgeDatabase.js",
+    "knowledge:validate-schema": "node server/scripts/validateTypedKnowledgeSchema.js",
+    "knowledge:bootstrap-sources": "node server/scripts/bootstrapSourceRegistry.js",
+    "knowledge:validate-sources": "node server/scripts/validateSourceRegistry.js",
+    "knowledge:ingest": "node server/scripts/ingestKnowledgeSources.js",
+    "knowledge:validate-ingestion": "node server/scripts/validateIngestionDatabase.js",
+    "knowledge:extract-facts": "node server/scripts/extractVerifiedFacts.js",
+    "knowledge:validate-facts": "node server/scripts/validateVerifiedFacts.js",
+    "knowledge:index-rag": "node server/scripts/indexRagCorpus.js",
+    "knowledge:validate-rag": "node server/scripts/validateRagIndex.js",
+    "knowledge:validate-rag-integrity": "node server/scripts/validateRagIntegrity.js",
+    "knowledge:evaluate-rag": "node server/scripts/evaluateRagRetrieval.js",
+    "knowledge:evaluate-service": "node server/scripts/evaluateKnowledgeService.js",
+    "knowledge:validate-service": "node server/scripts/validateKnowledgeService.js",
+    "test:knowledge-service": "node --test tests/knowledge/central-service.test.js tests/knowledge/knowledge-api.test.js"
   },
   "dependencies": {
+    "undici": "^7.0.0",
+    "@napi-rs/canvas": "^0.1.100",
     "@neondatabase/serverless": "^1.0.2",
     "@vercel/blob": "^0.27.3",
+    "cheerio": "^1.1.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "multer": "^2.2.0"
+    "multer": "^2.2.0",
+    "pdfjs-dist": "^5.4.624",
+    "tesseract.js": "^7.0.0"
   },
-  "devDependencies": { "concurrently": "^9.1.2" }
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "pdf-lib": "^1.17.1"
+  }
 }

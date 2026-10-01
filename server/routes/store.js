@@ -33,7 +33,7 @@ async function getPostgres() {
   return postgres;
 }
 
-async function ensurePostgres() {
+export async function ensurePostgres() {
   if (postgresReady) return getPostgres();
   const sql = await getPostgres();
   await sql`
@@ -47,7 +47,7 @@ async function ensurePostgres() {
   return sql;
 }
 
-async function getDatabase() {
+export async function getDatabase() {
   if (database) return database;
   if (!sqliteModule) sqliteModule = await import('node:sqlite');
   const target = databasePath();

@@ -1,0 +1,40 @@
+{
+  "capturedAt": "2026-08-29",
+  "implementation": "server/knowledge/svpcetAdmissions2026.js#searchPrograms",
+  "purpose": "Stage-0 evidence of current alias and substring behavior before entity-resolution work.",
+  "cases": [
+    { "query": "CSE", "results": [] },
+    { "query": "CS", "results": ["Electronics & Telecommunication Engineering", "Robotics and Artificial Intelligence", "Computer Science Engineering (Big Data Analytics)", "Power Electronics & Power Systems", "Electronics & Telecommunication Engineering"] },
+    { "query": "B.Tech CSE", "results": [] },
+    { "query": "B tech CS", "results": [] },
+    { "query": "computer science", "resultCount": 7 },
+    { "query": "Mechanical", "results": ["Mechanical Engineering", "Mechanical Engineering"] },
+    { "query": "Mech", "results": ["Mechanical Engineering", "Mechanical Engineering"] },
+    { "query": "Electrical", "results": ["Electrical Engineering", "Electrical Engineering"] },
+    { "query": "EE", "resultCount": 14 },
+    { "query": "ENTC", "results": [] },
+    { "query": "ETC", "results": [] },
+    { "query": "E&TC", "results": [] },
+    { "query": "IT", "results": ["Computer Science & Engineering (Cyber Security)"] },
+    { "query": "Civil", "results": ["Civil Engineering"] },
+    { "query": "Data Science", "results": ["Computer Science & Engineering (Data Science)"] },
+    { "query": "CSE DS", "results": [] },
+    { "query": "AI", "results": ["Computer Science and Engineering (AI & ML)"] },
+    { "query": "CSBS", "results": [] },
+    { "query": "Cyber Security", "results": ["Computer Science & Engineering (Cyber Security)"] },
+    { "query": "Industrial IoT", "results": ["Industrial IOT"] },
+    { "query": "IIoT", "results": [] },
+    { "query": "Robotics AI", "results": [] },
+    { "query": "RAI", "results": [] },
+    { "query": "DSY", "resultCount": 12 },
+    { "query": "direct second year", "results": [] },
+    { "query": "lateral entry", "results": [] },
+    { "query": "diploma entry", "results": [] }
+  ],
+  "knownFailures": [
+    "CSE and ENTC aliases return no result.",
+    "CS and EE produce false positives from naive substring matching.",
+    "IT resolves to Cyber Security instead of Information Technology.",
+    "Route aliases such as direct second year and lateral entry return no result."
+  ]
+}

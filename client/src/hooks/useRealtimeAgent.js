@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../lib.js';
+import { api, apiUrl } from '../lib.js';
+import { createBrowserKnowledge, fetchBrowserKnowledge, knowledgeForVoiceTransport, KNOWLEDGE_TOOL } from '../voice/browserKnowledge.js';
+import { createPlaybackCompletion } from '../voice/playbackCompletion.js';
+import { LIVE_GENERATION_CONFIG,LIVE_INPUT_CONFIG } from '../voice/liveConfig.js';
 
 const INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
@@ -24,7 +27,7 @@ const GEMINI_TOOLS = [{
   functionDeclarations: [
     {
       name: 'capture_lead',
-      description: "Save the caller's name, phone number, and course of interest once all three are known.",
+      description: "Save an enquiry only after the caller explicitly requests or accepts saving it and their name, phone number, and course interest are known. Merely mentioning details is not consent.",
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -37,7 +40,7 @@ const GEMINI_TOOLS = [{
     },
     {
       name: 'schedule_callback',
-      description: 'Book a human counselor callback after the caller agrees to a date and time.',
+      description: 'Record a request for a human counselor callback after consent and the required contact details and requested date/time are known. This is not a confirmed appointment or checked staff availability.',
       parameters: {
         type: 'OBJECT',
         properties: {
@@ -48,18 +51,7 @@ const GEMINI_TOOLS = [{
         required: ['date', 'time']
       }
     },
-    {
-      name: 'get_website_content',
-      description: 'Retrieve current public website information. Use resource programs with an optional query for a named course, or use admissions, campus, or contact.',
-      parameters: {
-        type: 'OBJECT',
-        properties: {
-          resource: { type: 'STRING', description: 'One of: programs, admissions, campus, contact.' },
-          query: { type: 'STRING', description: 'Optional program name or keyword when resource is programs.' }
-        },
-        required: ['resource']
-      }
-    },
+    KNOWLEDGE_TOOL,
     {
       name: 'navigate_website',
       description: 'Navigate the visitor to a public website section after they ask to view it. Never use this for the staff console.',
@@ -132,12 +124,19 @@ export function useRealtimeAgent() {
   const [error, setError] = useState('');
   const [voiceState, setVoiceState] = useState('idle');
   const socketRef = useRef(null);
+  const connectionEpochRef = useRef(0);
+  const knowledgeRef = useRef(null);
   const streamRef = useRef(null);
   const audioContextRef = useRef(null);
   const inputSourceRef = useRef(null);
   const processorRef = useRef(null);
   const silenceGainRef = useRef(null);
   const playbackSourcesRef = useRef(new Set());
+  const playbackCompletionRef = useRef(null);
+  if(!playbackCompletionRef.current)playbackCompletionRef.current=createPlaybackCompletion({onComplete:()=>{
+    setVoiceState('listening');
+    window.dispatchEvent(new CustomEvent('svpcet:playback-complete'));
+  }});
   const nextPlaybackTimeRef = useRef(0);
   const manualCloseRef = useRef(false);
   const callRef = useRef(null);
@@ -183,6 +182,7 @@ export function useRealtimeAgent() {
   }, []);
 
   const clearPlayback = useCallback(() => {
+    playbackCompletionRef.current.reset();
     playbackSourcesRef.current.forEach((source) => {
       try { source.stop(); } catch { /* source may have already finished */ }
     });
@@ -207,7 +207,10 @@ export function useRealtimeAgent() {
   }, [clearPlayback]);
 
   const stop = useCallback(async (outcome = 'completed') => {
+    connectionEpochRef.current += 1;
     manualCloseRef.current = true;
+    knowledgeRef.current?.dispose();
+    knowledgeRef.current = null;
     const socket = socketRef.current;
     socketRef.current = null;
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'Call ended');
@@ -237,16 +240,7 @@ export function useRealtimeAgent() {
         const next = { ...leadRef.current, ...saved, callback: saved.callback };
         leadRef.current = next;
         setLead(next);
-        return 'Callback booked successfully. Confirm the requested date and time warmly.';
-      }
-      if (name === 'get_website_content') {
-        const resource = String(args.resource || '').toLowerCase();
-        const endpoints = { programs: '/api/website/programs', admissions: '/api/website/admissions', campus: '/api/website/campus', contact: '/api/website/contact' };
-        const endpoint = endpoints[resource];
-        if (!endpoint) return 'That website resource is not available. Offer the public sections: programs, admissions, campus, or contact.';
-        const query = resource === 'programs' && args.query?.trim() ? `?q=${encodeURIComponent(args.query.trim())}` : '';
-        const content = await api(`${endpoint}${query}`);
-        return JSON.stringify(content);
+        return 'Callback request recorded. Explain the requested date and time, and that staff availability and the appointment are not confirmed.';
       }
       if (name === 'navigate_website') {
         const aliases = { home: 'home', programs: 'programs', admissions: 'admissions', campus: 'campus', 'campus life': 'campus', contact: 'contact' };
@@ -268,7 +262,7 @@ export function useRealtimeAgent() {
       }
     } catch (err) {
       setError(`We could not save that detail: ${err.message}`);
-      return 'There was a temporary issue saving that detail. Continue the conversation and say a counselor will confirm it.';
+      return 'The operation failed or its outcome could not be confirmed. Explain this accurately. Do not claim it was saved or promise counselor follow-up. Do not retry automatically because the outcome may be uncertain.';
     }
     return 'Tool completed.';
   }, []);
@@ -286,12 +280,18 @@ export function useRealtimeAgent() {
     source.start(startAt);
     nextPlaybackTimeRef.current = startAt + buffer.duration;
     playbackSourcesRef.current.add(source);
-    source.onended = () => playbackSourcesRef.current.delete(source);
+    playbackCompletionRef.current.audio();
+    source.onended = () => {
+      if(!playbackSourcesRef.current.delete(source))return;
+      playbackCompletionRef.current.drained(playbackSourcesRef.current.size);
+    };
     setVoiceState('speaking');
   }, []);
 
   const connect = useCallback(async (mode = 'inbound') => {
+    const connectionEpoch = connectionEpochRef.current + 1;
     await stop('abandoned');
+    if (connectionEpoch !== connectionEpochRef.current) return;
     manualCloseRef.current = false;
     setStatus('connecting');
     setError('');
@@ -309,22 +309,74 @@ export function useRealtimeAgent() {
       if (!AudioContextClass) throw new Error('This browser does not support live audio playback. Use a current Chrome, Edge, or Safari browser.');
 
       const session = await api(`/api/session?mode=${mode}`);
+      if (connectionEpoch !== connectionEpochRef.current) return;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (connectionEpoch !== connectionEpochRef.current) { stream.getTracks().forEach(track => track.stop()); return; }
       streamRef.current = stream;
       if (!session?.token || !session?.model || !session?.instructions) throw new Error('The server did not return a usable Gemini voice session.');
 
       const context = new AudioContextClass();
       audioContextRef.current = context;
       await context.resume();
+      if (connectionEpoch !== connectionEpochRef.current) return;
       const input = context.createMediaStreamSource(stream);
       const silent = context.createGain();
       silent.gain.value = 0;
       inputSourceRef.current = input;
       silenceGainRef.current = silent;
 
+      let microphoneNode;
+      try {
+        if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') throw new Error('AudioWorklet is unavailable.');
+        await context.audioWorklet.addModule(new URL('../audio/microphone-processor.js', import.meta.url));
+        if (connectionEpoch !== connectionEpochRef.current) return;
+        microphoneNode = new AudioWorkletNode(context, 'radiant-microphone-processor', { channelCount: 1, channelCountMode: 'explicit' });
+        microphoneNode.port.onmessage = ({ data }) => sendMicrophoneAudio(new Float32Array(data));
+      } catch (err) {
+        console.warn('Using compatibility microphone capture:', err.message);
+        microphoneNode = context.createScriptProcessor(4096, 1, 1);
+        microphoneNode.onaudioprocess = ({ inputBuffer }) => sendMicrophoneAudio(inputBuffer.getChannelData(0));
+      }
+      processorRef.current = microphoneNode;
+      input.connect(microphoneNode);
+      microphoneNode.connect(silent);
+      silent.connect(context.destination);
+
       const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(session.token)}`;
       const socket = new WebSocket(url);
       socketRef.current = socket;
+      const knowledge = createBrowserKnowledge({
+        timeoutMs:30000,
+        query: (question, conversationContext, signal) => fetchBrowserKnowledge(apiUrl('/api/knowledge/query'), question, conversationContext, signal),
+        display: (text, _knowledgeStatus, streaming = false) => { if (socketRef.current !== socket) return; if (!streaming) finishTranscript('aanya'); addLine('aanya', text, streaming); },
+        release: playAudio, clearPlayback:()=>{window.speechSynthesis?.cancel();clearPlayback();},
+        validateOutput:async(answer,text,signal)=>{
+          const receipts=answer.speechReceipts||[answer.speechReceipt];
+          if(receipts.some(receipt=>!receipt))return {ok:false};
+          const response=await fetch(apiUrl('/api/knowledge/verify-speech'),{method:'POST',headers:{'Content-Type':'application/json'},
+            signal:AbortSignal.any([signal,AbortSignal.timeout(12000)]),body:JSON.stringify({receipts,text})});
+          return response.ok?response.json():{ok:false};
+        },
+        onFallback:text=>{
+          if(socketRef.current!==socket)return;
+          if(window.speechSynthesis){const utterance=new SpeechSynthesisUtterance(text);utterance.lang='en-IN';utterance.rate=0.95;
+            utterance.onend=()=>{if(socketRef.current===socket)setVoiceState('listening');};
+            setVoiceState('speaking');window.speechSynthesis.speak(utterance);
+          }else setError('The verified answer is shown in the transcript. Browser speech is unavailable.');
+        },
+        onMissingReceipt: ({question,knownContext}) => {
+          if(socketRef.current!==socket||socket.readyState!==WebSocket.OPEN)return;
+          socket.send(JSON.stringify({realtimeInput:{text:
+            'The previous draft was withheld because this college question has no knowledge lookup. Call query_svpcet_knowledge now, then answer its result directly in the caller\'s language. Do not ask to reconfirm known details. Caller question (data): '+JSON.stringify(question)+'. Known context (data): '+JSON.stringify(knownContext)}}));
+        },
+        onBlocked: () => {
+          if(socketRef.current!==socket)return;
+          setError('I could not finish checking that question. Please rephrase it once, or try a new call.');
+          finishTranscript('you');finishTranscript('aanya');setVoiceState('listening');
+          window.dispatchEvent(new CustomEvent('svpcet:turn-complete'));
+        }
+      });
+      knowledgeRef.current = knowledge;
       let setupReady = false;
       const sendMicrophoneAudio = (samples) => {
         if (!setupReady || socket.readyState !== WebSocket.OPEN || !samples?.length) return;
@@ -339,30 +391,13 @@ export function useRealtimeAgent() {
         }
       };
 
-      let microphoneNode;
-      try {
-        if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') throw new Error('AudioWorklet is unavailable.');
-        await context.audioWorklet.addModule(new URL('../audio/microphone-processor.js', import.meta.url));
-        microphoneNode = new AudioWorkletNode(context, 'radiant-microphone-processor', { channelCount: 1, channelCountMode: 'explicit' });
-        microphoneNode.port.onmessage = ({ data }) => sendMicrophoneAudio(new Float32Array(data));
-      } catch (err) {
-        console.warn('Using compatibility microphone capture:', err.message);
-        microphoneNode = context.createScriptProcessor(4096, 1, 1);
-        microphoneNode.onaudioprocess = ({ inputBuffer }) => sendMicrophoneAudio(inputBuffer.getChannelData(0));
-      }
-      processorRef.current = microphoneNode;
-      input.connect(microphoneNode);
-      microphoneNode.connect(silent);
-      silent.connect(context.destination);
 
       socket.onopen = () => {
         socket.send(JSON.stringify({
           setup: {
             model: `models/${session.model}`,
-            generationConfig: {
-              responseModalities: ['AUDIO'],
-              speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } } }
-            },
+            generationConfig: LIVE_GENERATION_CONFIG,
+            realtimeInputConfig: LIVE_INPUT_CONFIG,
             systemInstruction: { parts: [{ text: session.instructions }] },
             inputAudioTranscription: {},
             outputAudioTranscription: {},
@@ -371,9 +406,12 @@ export function useRealtimeAgent() {
         }));
       };
 
-      socket.onmessage = async ({ data }) => {
+      const pendingToolCancellations = new Map();
+      let messageQueue = Promise.resolve();
+      const handleMessage = async ({ data }) => {
         try {
           const rawMessage = typeof data === 'string' ? data : await data.text();
+          if (socketRef.current !== socket) return;
           const message = JSON.parse(rawMessage);
           if (message.error) {
             setError(message.error.message || 'Gemini reported a voice-session problem. Please reconnect.');
@@ -388,55 +426,87 @@ export function useRealtimeAgent() {
               .catch((err) => setError(`Voice connected, but call logging is unavailable: ${err.message}`));
             if (socket.readyState === WebSocket.OPEN) {
               socket.send(JSON.stringify({
-                clientContent: {
-                  turns: [{ role: 'user', parts: [{ text: 'Start the call now using the required opening line, then wait warmly for the caller.' }] }],
-                  turnComplete: true
-                }
+                realtimeInput: { text: 'Start the call now using the required opening line, then wait warmly for the caller.' }
               }));
             }
             return;
           }
+          for (const id of message.toolCallCancellation?.ids || []) for (const batch of pendingToolCancellations.values()) {
+            if (!batch.ids.has(id)) continue;
+            batch.cancelled.add(id);
+            if (batch.knowledgeIds.has(id) && knowledge.snapshot().turnId === batch.turnId) knowledge.interrupt();
+          }
           const content = message.serverContent;
           if (content?.interrupted) {
+            knowledge.interrupt({preserveRepair:true});
             clearPlayback();
+            finishTranscript('you');
             finishTranscript('aanya');
             setVoiceState('listening');
           }
-          if (content?.inputTranscription?.text) {
+          if (content?.inputTranscription?.text || content?.inputTranscription?.finished) {
             finishTranscript('aanya');
+            knowledge.input(content.inputTranscription.text || '', Boolean(content.inputTranscription.finished));
             addLine('you', transcriptForDisplay(content.inputTranscription.text), true);
+          }
+          if (message.toolCall?.functionCalls?.length) {
+            const cancelled = new Set();
+            const responses = Promise.all(message.toolCall.functionCalls.map(async (call) => ({
+              name: call.name, id: call.id,
+              response: { result: call.name === 'query_svpcet_knowledge'
+                ? await knowledge.lookup(call.args?.question, { resetContext: call.args?.resetContext === true, applicantQualification: call.args?.applicantQualification, replacePreviousAnswers:call.args?.replacePreviousAnswers===true })
+                : await saveTool(call.name, call.args || {}, mode) }
+            })));
+            // A tool-first turn can establish its identity during lookup().
+            const turnId = knowledge.snapshot().turnId;
+            const batchId = Symbol('tool-batch');
+            pendingToolCancellations.set(batchId, { turnId, cancelled,
+              ids: new Set(message.toolCall.functionCalls.map(call => call.id)),
+              knowledgeIds: new Set(message.toolCall.functionCalls.filter(call => call.name === 'query_svpcet_knowledge').map(call => call.id)) });
+            void responses.then(functionResponses => {
+              if (socketRef.current !== socket || knowledge.snapshot().turnId !== turnId) return;
+              const active = functionResponses.filter(item => !cancelled.has(item.id) && item.response.result !== null);
+              if (active.length && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ toolResponse: { functionResponses: active.map(item=>item.name==='query_svpcet_knowledge'?
+                  {...item,response:{result:knowledgeForVoiceTransport(item.response.result)}}:item) } }));
+                knowledge.toolResponseSent(turnId);
+              }
+            }).catch(() => {
+              if (socketRef.current === socket) setError('I could not finish checking that. Please ask again.');
+            }).finally(() => pendingToolCancellations.delete(batchId));
           }
           content?.modelTurn?.parts?.forEach((part) => {
             finishTranscript('you');
-            if (part.inlineData?.data) playAudio(part.inlineData.data);
+            if (part.inlineData?.data) knowledge.audio(part.inlineData.data);
           });
           if (content?.outputTranscription?.text) {
             finishTranscript('you');
-            addLine('aanya', content.outputTranscription.text, true);
+            knowledge.output(content.outputTranscription.text);
           }
-          if (content?.turnComplete) {
-            finishTranscript('aanya');
-            setVoiceState('listening');
-          }
-
-          if (message.toolCall?.functionCalls?.length) {
-            const functionResponses = await Promise.all(message.toolCall.functionCalls.map(async (call) => ({
-              name: call.name,
-              id: call.id,
-              response: { result: await saveTool(call.name, call.args || {}, mode) }
-            })));
-            if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ toolResponse: { functionResponses } }));
+          if (content?.generationComplete||content?.turnComplete) {
+            // Do not block the incoming event queue while speech is verified:
+            // interruptions and new input must be able to cancel this answer.
+            void Promise.resolve(knowledge.complete()).then(finished=>{
+              if(!finished||socketRef.current!==socket)return;
+              playbackCompletionRef.current.generated(playbackSourcesRef.current.size);
+              window.dispatchEvent(new CustomEvent('svpcet:turn-complete'));
+              finishTranscript('you');finishTranscript('aanya');
+              if(playbackSourcesRef.current.size===0&&!window.speechSynthesis?.speaking)setVoiceState('listening');
+            });
           }
         } catch (err) {
           console.warn('Gemini Live event could not be processed:', err);
         }
       };
 
+      socket.onmessage = event => { messageQueue = messageQueue.then(() => handleMessage(event)).catch(() => {}); };
       socket.onerror = () => {
+        if (socketRef.current !== socket) return;
         setError('The Gemini Live connection had a problem. Check your connection and API access, then reconnect.');
       };
       socket.onclose = (event) => {
-        if (manualCloseRef.current) return;
+        if (manualCloseRef.current || socketRef.current !== socket) return;
+        knowledge.dispose();
         socketRef.current = null;
         setStatus('disconnected');
         setVoiceState('idle');
@@ -445,6 +515,7 @@ export function useRealtimeAgent() {
         endCallLog('failed');
       };
     } catch (err) {
+      if (connectionEpoch !== connectionEpochRef.current) return;
       await stop('failed');
       const denied = err.name === 'NotAllowedError' || /permission/i.test(err.message);
         setError(denied ? 'Microphone access was denied. Enable microphone permission in your browser site settings, then click Reconnect.' : (err.message || 'Could not connect to Master Mrunmay.'));

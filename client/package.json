@@ -4,8 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "vite --configLoader runner",
+    "serve-local": "node local-server.mjs",
+    "build": "vite build && esbuild src/legacy-main.jsx --bundle --format=iife --global-name=SVPCETLegacyApp --outfile=dist/assets/legacy-app.js --loader:.js=jsx --loader:.jsx=jsx --jsx=automatic --log-level=warning",
     "preview": "vite preview"
   },
   "dependencies": {

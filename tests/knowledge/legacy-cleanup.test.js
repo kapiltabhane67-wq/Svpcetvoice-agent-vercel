@@ -46,3 +46,9 @@ test('retired endpoints return 410 and the staff policy is the active behavior-o
   const policy=await response.json();assert.match(policy.instructions,/query_svpcet_knowledge/);
   assert.doesNotMatch(JSON.stringify(policy),/get_website_content|access_token|159000|0417424210|₹/);
 });
+test('live sessions append verified knowledge to the behaviour policy and degrade to the policy alone',async()=>{
+  const {sessionInstructionsFor,instructionsFor}=await import('../../server/routes/session.js');
+  const withFacts=await sessionInstructionsFor({knowledge:{sessionKnowledge:async()=>'## Source: Facts\nNAAC grade A.'}});
+  assert.ok(withFacts.startsWith(instructionsFor()));assert.match(withFacts,/# Verified SVPCET knowledge[\s\S]*NAAC grade A\./);
+  assert.equal(await sessionInstructionsFor({knowledge:{sessionKnowledge:async()=>{throw new Error('database offline');}}}),instructionsFor());
+});

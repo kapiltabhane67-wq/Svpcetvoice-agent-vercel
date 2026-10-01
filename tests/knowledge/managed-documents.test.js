@@ -41,8 +41,8 @@ test('unrelated questions below the relevance threshold fall through to the cent
 test('markdown sections become self-contained passages that keep their heading',()=>{
  const long='## Fees\n'+'Row of fee data.\n'.repeat(200);
  const chunks=chunksFor('# Title\n\n## Hostel\nCapacity 450.\n\n'+long);
- assert.match(chunks[1].text,/^## Hostel\nCapacity 450\./);
- assert.ok(chunks.length>3);assert.ok(chunks.slice(2).every(c=>c.text.startsWith('## Fees')));
+ assert.match(chunks[0].text,/^## Hostel\nCapacity 450\./,'a title-only heading is not a passage');
+ assert.ok(chunks.length>3);assert.ok(chunks.slice(1).every(c=>c.text.startsWith('## Fees')));
 });
 test('expired and different-year uploads are not used for current answers',async()=>{
  const {service}=fixture();let r=await service.saveDraft({...draft,academicYear:'2025-26'});await service.publish(r.id,r.revision,'admin');
@@ -64,4 +64,14 @@ test('backend unavailable result preserves question context',async()=>{
 test('short native PDF and blank page can be extracted successfully',async()=>{
  const d=await PDFDocument.create(),font=await d.embedFont(StandardFonts.Helvetica);d.addPage().drawText('Library closes at 5 PM.',{font,x:50,y:700,size:12});d.addPage();
  const r=await extractPdf(Buffer.from(await d.save()));assert.equal(r.status,'succeeded');assert.equal(r.pages[1].extractionStatus,'blank');
+});
+test('voice sessions carry current published documents only, within the size limit',async()=>{
+ const {service}=fixture();
+ const current=await service.saveDraft({...draft,title:'Current facts',text:'The library closes at 6:30 PM.'});await service.publish(current.id,current.revision,'admin');
+ const old=await service.saveDraft({...draft,title:'Old facts',academicYear:'2024-25',text:'Old library hours were 5 PM.'});await service.publish(old.id,old.revision,'admin');
+ await service.saveDraft({...draft,title:'Unpublished draft',text:'Draft text must stay private.'});
+ const text=await service.sessionKnowledge();
+ assert.match(text,/Current facts/);assert.match(text,/6:30 PM/);
+ assert.doesNotMatch(text,/Old library hours|Draft text/);
+ assert.equal(await service.sessionKnowledge({maxChars:10}),'');
 });

@@ -19,6 +19,8 @@ export function chunksFor(text){
  for(const pageText of clean(text).split(/(?=\[Page \d+\])/)){
   page=Number(pageText.match(/^\[Page (\d+)\]/)?.[1]||page);
   for(const section of sections(pageText.replace(/^\[Page \d+\]\s*/,''))){
+   // A heading with no body (such as the document title) carries nothing to retrieve.
+   if(/^#[^\n]*$/.test(section))continue;
    const heading=section.startsWith('## ')?section.split('\n')[0]+'\n':'';
    for(let at=0;at<section.length;){
     let end=Math.min(section.length,at+1800);
@@ -48,7 +50,8 @@ export function cosine(a,b){if(a.length!==b.length)return 0;let dot=0,aa=0,bb=0;
 // Relevance is cosine similarity plus a small exact-word bonus. Measured on the
 // published knowledge base: on-topic questions score >= 0.9, off-topic <= 0.78.
 export const MIN_RELEVANCE=0.82;
-const MAX_PASSAGES=3,PASSAGE_WINDOW=0.05;
+const MAX_PASSAGES=4,PASSAGE_WINDOW=0.07;
+const SESSION_KNOWLEDGE_MAX_CHARS=120000;
 export function createManagedKnowledge({repository=documentRepository,embed=generateGeminiEmbedding,env=process.env}={}) {
  const config=()=>getKnowledgeConfig({env});
  return {
@@ -74,6 +77,19 @@ export function createManagedKnowledge({repository=documentRepository,embed=gene
    const published={...draft,chunks,model:cfg.embeddingModel,dimension:cfg.embeddingDimension,
     version:crypto.randomUUID(),publishedAt:new Date().toISOString(),approvedBy:actor};
    return repository.save({...record,published,updatedAt:published.publishedAt},revision);
+  },
+  // Current published documents, loaded into each voice session so every answer
+  // has verified facts in context even when the live model skips a lookup.
+  async sessionKnowledge({maxChars=SESSION_KNOWLEDGE_MAX_CHARS}={}){
+   const cfg=config(),today=new Date().toISOString().slice(0,10);
+   const docs=(await repository.list()).filter(r=>r.published?.academicYear===cfg.activeAcademicYear&&(!r.published.expiresOn||r.published.expiresOn>=today));
+   const parts=[];let size=0;
+   for(const d of docs){
+    const part=`## Source: ${d.published.title} (academic year ${d.published.academicYear})\n\n${d.published.text}`;
+    if(size+part.length>maxChars){console.warn(`[knowledge] "${d.published.title}" is not loaded into voice sessions (session knowledge limit ${maxChars} characters); it remains available through lookup.`);continue;}
+    parts.push(part);size+=part.length;
+   }
+   return parts.join('\n\n');
   },
   async withdraw(id,revision){const r=await repository.get(id);if(!r)throw error('Document not found.',404);return repository.save({...r,published:null,updatedAt:new Date().toISOString()},revision);},
   async query(question,context={}){

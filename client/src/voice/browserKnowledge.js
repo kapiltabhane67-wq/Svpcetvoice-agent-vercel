@@ -11,7 +11,7 @@ const messages = {
 
 export const KNOWLEDGE_TOOL = {
   name: 'query_svpcet_knowledge',
-  description: 'Look up verified SVPCET college information. For any college question, first say one short acknowledgement such as "Sure, let me check that" in the language the user is speaking, then call this tool immediately. Do not ask clarifying questions before the lookup; the result says if a detail is missing. Resolve follow-ups such as IT, first year, yes or haan using the ongoing question and write a self-contained English question with all known details. Greetings, thanks, questions about you, and casual conversation need no lookup. Never answer college facts from memory.',
+  description: 'Look up verified SVPCET college information: admissions, fees, programmes, departments, placements, recruiters, accreditation, leadership, facilities, library, hostel, sports, clubs, events, research and contacts. For any college question, first say one short acknowledgement such as "Sure, let me check that" in the language the user is speaking, then call this tool immediately. Do not ask clarifying questions before the lookup; the result says if a detail is missing. Resolve follow-ups such as IT, first year, yes or haan using the ongoing question and write a self-contained English question with all known details. Greetings, thanks, questions about you, and casual conversation need no lookup. Never answer college facts from memory.',
   parameters: { type: 'OBJECT', properties: {
     question: { type: 'STRING', description: 'The factual question, with known programme/topic and caller corrections resolved. No personal identifiers or invented dimensions.' },
     applicantQualification: { type: 'STRING', enum: ['btech','mtech','bba','bca','mba','mca','phd','bsc','diploma','dvoc','hsc'], description: 'Only the previous/completed qualification stated by the caller; never the programme they want to join. Omit if unknown. Keep the target programme and route explicit in question.' },
@@ -44,7 +44,9 @@ export function knowledgeForConversation(result) {
     status,
     responseGuidance: supported && result.qualificationAssessment ?
       `Start by saying that personal eligibility for ${result.updatedContext?.program || 'the requested course'} with ${result.qualificationAssessment.qualification.toUpperCase()} is not confirmed by these records. Then explain the supported criteria briefly. Do not add the caller's qualification as an example of a general degree requirement, assume equivalence, or promise admission. Do not end with another callback/contact offer unless the caller asked for it.` :
-      'Answer the current question directly in the language of the latest user message. Say every requested amount exactly, with its category and year; never approximate or summarise amounts. Keep every condition word for word. No unsolicited request for contact details.',
+      result?.route === 'managed_passages' ?
+      'These are the closest passages from the verified college knowledge base. Answer from the parts that match the question, in the language of the conversation, with the detail the question needs. If they do not contain the requested detail, say it is not published in the college information, mention related verified facts if useful, and give the relevant official contact. Never ask the user to narrow the question just because a detail is missing. Say every amount and number exactly.' :
+      'Answer the current question directly in the language of the conversation. Say every requested amount exactly, with its category and year; never approximate or summarise amounts. Keep every condition word for word. No unsolicited request for contact details.',
     suggestedReply: knowledgeDisplay({ ...result, status }),
     approvedAnswer: supported ? result.canonicalAnswer || null : null,
     approvedExplanation: supported ? result.narrativeAnswer?.text || null : null,

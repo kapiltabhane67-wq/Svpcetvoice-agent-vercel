@@ -38,10 +38,10 @@ test('API unexpected dependency error is safe and service_unavailable maps to HT
   fail=false;r=await post({question:'MCA eligibility'});assert.equal(r.status,503);assert.equal((await r.json()).status,'service_unavailable');
 });
 test('uploaded-document failure falls back to the central service and only reports unavailability when it cannot answer',async()=>{
-  const failing={query:async()=>{throw Object.assign(new Error('limited'),{code:'KNOWLEDGE_MODEL_RATE_LIMITED'});}};
+  const failing={query:async()=>{throw new Error('embedding provider unavailable');}};
   const request={question:'MCA eligibility',conversationContext:{}};
   const answered=await queryWithUploads(request,{managed:failing,central:async()=>({status:'ok',canonicalAnswer:'Verified MCA eligibility.',facts:[],evidence:[]})});
   assert.equal(answered.status,'ok');assert.equal(answered.canonicalAnswer,'Verified MCA eligibility.');
   const missing=await queryWithUploads(request,{managed:failing,central:async()=>({status:'not_found',facts:[],evidence:[]})});
-  assert.equal(missing.status,'service_unavailable');assert.deepEqual(missing.warnings,[{code:'KNOWLEDGE_MODEL_RATE_LIMITED'}]);
+  assert.equal(missing.status,'service_unavailable');assert.deepEqual(missing.warnings,[{code:'UPLOADED_KNOWLEDGE_UNAVAILABLE'}]);
 });

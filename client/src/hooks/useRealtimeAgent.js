@@ -346,35 +346,11 @@ export function useRealtimeAgent() {
       const socket = new WebSocket(url);
       socketRef.current = socket;
       const knowledge = createBrowserKnowledge({
-        timeoutMs:30000,
+        timeoutMs:10000,
         query: (question, conversationContext, signal) => fetchBrowserKnowledge(apiUrl('/api/knowledge/query'), question, conversationContext, signal),
         display: (text, _knowledgeStatus, streaming = false) => { if (socketRef.current !== socket) return; if (!streaming) finishTranscript('aanya'); addLine('aanya', text, streaming); },
-        release: playAudio, clearPlayback:()=>{window.speechSynthesis?.cancel();clearPlayback();},
-        validateOutput:async(answer,text,signal)=>{
-          const receipts=answer.speechReceipts||[answer.speechReceipt];
-          if(receipts.some(receipt=>!receipt))return {ok:false};
-          const response=await fetch(apiUrl('/api/knowledge/verify-speech'),{method:'POST',headers:{'Content-Type':'application/json'},
-            signal:AbortSignal.any([signal,AbortSignal.timeout(12000)]),body:JSON.stringify({receipts,text})});
-          return response.ok?response.json():{ok:false};
-        },
-        onFallback:text=>{
-          if(socketRef.current!==socket)return;
-          if(window.speechSynthesis){const utterance=new SpeechSynthesisUtterance(text);utterance.lang='en-IN';utterance.rate=0.95;
-            utterance.onend=()=>{if(socketRef.current===socket)setVoiceState('listening');};
-            setVoiceState('speaking');window.speechSynthesis.speak(utterance);
-          }else setError('The verified answer is shown in the transcript. Browser speech is unavailable.');
-        },
-        onMissingReceipt: ({question,knownContext}) => {
-          if(socketRef.current!==socket||socket.readyState!==WebSocket.OPEN)return;
-          socket.send(JSON.stringify({realtimeInput:{text:
-            'The previous draft was withheld because this college question has no knowledge lookup. Call query_svpcet_knowledge now, then answer its result directly in the caller\'s language. Do not ask to reconfirm known details. Caller question (data): '+JSON.stringify(question)+'. Known context (data): '+JSON.stringify(knownContext)}}));
-        },
-        onBlocked: () => {
-          if(socketRef.current!==socket)return;
-          setError('I could not finish checking that question. Please rephrase it once, or try a new call.');
-          finishTranscript('you');finishTranscript('aanya');setVoiceState('listening');
-          window.dispatchEvent(new CustomEvent('svpcet:turn-complete'));
-        }
+        release: playAudio,
+        clearPlayback
       });
       knowledgeRef.current = knowledge;
       let setupReady = false;
@@ -438,7 +414,7 @@ export function useRealtimeAgent() {
           }
           const content = message.serverContent;
           if (content?.interrupted) {
-            knowledge.interrupt({preserveRepair:true});
+            knowledge.interrupt();
             clearPlayback();
             finishTranscript('you');
             finishTranscript('aanya');
@@ -483,16 +459,11 @@ export function useRealtimeAgent() {
             finishTranscript('you');
             knowledge.output(content.outputTranscription.text);
           }
-          if (content?.generationComplete||content?.turnComplete) {
-            // Do not block the incoming event queue while speech is verified:
-            // interruptions and new input must be able to cancel this answer.
-            void Promise.resolve(knowledge.complete()).then(finished=>{
-              if(!finished||socketRef.current!==socket)return;
-              playbackCompletionRef.current.generated(playbackSourcesRef.current.size);
-              window.dispatchEvent(new CustomEvent('svpcet:turn-complete'));
-              finishTranscript('you');finishTranscript('aanya');
-              if(playbackSourcesRef.current.size===0&&!window.speechSynthesis?.speaking)setVoiceState('listening');
-            });
+          if ((content?.generationComplete || content?.turnComplete) && knowledge.complete()) {
+            playbackCompletionRef.current.generated(playbackSourcesRef.current.size);
+            window.dispatchEvent(new CustomEvent('svpcet:turn-complete'));
+            finishTranscript('you'); finishTranscript('aanya');
+            if (playbackSourcesRef.current.size === 0) setVoiceState('listening');
           }
         } catch (err) {
           console.warn('Gemini Live event could not be processed:', err);

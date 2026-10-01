@@ -3,16 +3,15 @@ import crypto from 'node:crypto';
 import { queryKnowledge } from '../knowledge/service/queryKnowledge.js';
 import { validateKnowledgeRequest,BODY_LIMIT } from '../knowledge/service/validation.js';
 import { managedKnowledge } from '../knowledge/managed/service.js';
-import { signAnswer,verifySpeech } from '../knowledge/managed/grounding.js';
 
 export async function queryWithUploads(request,{managed=managedKnowledge,central=queryKnowledge}={}) {
   let uploadFailure=null;
   try {
     const answer=await managed.query(request.question,request.conversationContext);
     if(answer)return answer;
-  } catch (error) {
+  } catch {
     // Uploaded documents are unavailable; the central typed/RAG service can still answer.
-    uploadFailure=error.code==='KNOWLEDGE_MODEL_RATE_LIMITED'?error.code:'UPLOADED_KNOWLEDGE_UNAVAILABLE';
+    uploadFailure='UPLOADED_KNOWLEDGE_UNAVAILABLE';
   }
   const result=await central(request);
   if(uploadFailure&&['not_found','low_confidence'].includes(result.status))
@@ -43,10 +42,6 @@ export function createKnowledgeRateLimiter({limit=30,windowMs=60000,maxKeys=1000
 export function createKnowledgeRouter({service=queryWithUploads,rateLimiter=createKnowledgeRateLimiter()}={}) {
   const router=express.Router();
   router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
-  router.post('/verify-speech',rateLimiter,express.json({limit:'256kb'}),async(req,res)=>{
-    try { res.json(await verifySpeech(req.body.receipts||req.body.receipt,req.body.text)); }
-    catch { res.status(503).json({ok:false,error:'Unable to verify this response.'}); }
-  });
   router.post('/query',rateLimiter,(req,res,next)=>{
     if(!req.is('application/json'))return res.status(415).json({error:{code:'JSON_REQUIRED',message:'Use application/json.'}});
     next();
@@ -56,7 +51,7 @@ export function createKnowledgeRouter({service=queryWithUploads,rateLimiter=crea
     const requestId=crypto.randomUUID();
     res.setHeader('X-Request-Id',requestId);
     Promise.resolve(service({question:valid.question,conversationContext:valid.context,accessClass:'public',requestContext:{requestId}}))
-      .then(result=>res.status(result.status==='service_unavailable'?503:200).json({...result,speechReceipt:signAnswer(result)})).catch(next);
+      .then(result=>res.status(result.status==='service_unavailable'?503:200).json(result)).catch(next);
   });
   router.use((error,_req,res,_next)=>{
     const tooLarge=error.type==='entity.too.large';

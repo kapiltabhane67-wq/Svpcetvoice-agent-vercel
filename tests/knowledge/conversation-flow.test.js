@@ -1,45 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBrowserKnowledge,knowledgeDisplay} from '../../client/src/voice/browserKnowledge.js';
-import {needsKnowledgeReceipt} from '../../client/src/voice/knowledgeReceipt.js';
-import {signAnswer,verifySpeech,approvedText} from '../../server/knowledge/managed/grounding.js';
-import {structuredModel} from '../../server/knowledge/managed/model.js';
+import {createBrowserKnowledge} from '../../client/src/voice/browserKnowledge.js';
 
-function controller(validateOutput){
- const displayed=[],audio=[];
- const brain=createBrowserKnowledge({query:async question=>({status:'ok',canonicalAnswer:question,speechReceipt:signAnswer({status:'ok',canonicalAnswer:question})}),
- display:t=>displayed.push(t),release:t=>audio.push(t),clearPlayback(){},validateOutput});
- return {brain,displayed,audio};
+function controller(query=async question=>({status:'ok',canonicalAnswer:question})){
+ const displayed=[],audio=[];let cleared=0;
+ const brain=createBrowserKnowledge({query,display:t=>displayed.push(t),release:t=>audio.push(t),clearPlayback:()=>cleared++});
+ return {brain,displayed,audio,cleared:()=>cleared};
 }
-test('all same-turn evidence is available to verification and fallback',async()=>{
- let approved;const {brain,displayed}=controller(async a=>{approved=a;return {ok:false};});
- brain.input('fees and library hours');await brain.lookup('Fee: 100 rupees.');await brain.lookup('Library: 9 AM to 5 PM.');
- brain.toolResponseSent(brain.snapshot().turnId);brain.output('Both answers');await brain.complete();
- assert.equal(approved.speechReceipts.length,2);assert.match(approved.approvedAnswer,/100/);assert.match(approved.approvedAnswer,/5 PM/);
- assert.match(displayed[0],/100/);assert.match(displayed[0],/5 PM/);brain.dispose();
+test('small talk of any wording is spoken immediately without a lookup',()=>{
+ const {brain,audio}=controller(()=>assert.fail('small talk must not trigger a lookup'));
+ for(const text of ["Bro, what's your name?","I say, what's your name?",'Who made you?','Hello.']){
+  brain.input(text);brain.audio(text);brain.output('reply');assert.equal(brain.complete(),true);
+ }
+ assert.equal(audio.length,4);brain.dispose();
 });
-test('correction replaces same-turn evidence and the next turn starts fresh',async()=>{
- const seen=[];const {brain}=controller(async a=>{seen.push(a);return {ok:true};});
- brain.input('Actually MCA not BTech');await brain.lookup('BTech fee: 100.');await brain.lookup('MCA fee: 200.',{replacePreviousAnswers:true});
- brain.toolResponseSent(brain.snapshot().turnId);brain.output('MCA fee: 200.');await brain.complete();
- assert.doesNotMatch(seen[0].approvedAnswer,/BTech/);
- brain.input('Now library');await brain.lookup('Library: 5 PM.');brain.toolResponseSent(brain.snapshot().turnId);brain.output('Library: 5 PM.');await brain.complete();
- assert.doesNotMatch(seen[1].approvedAnswer,/MCA/);brain.dispose();
+test('an acknowledgement before a lookup keeps playing and the grounded answer follows the tool result',async()=>{
+ const {brain,audio,cleared}=controller();
+ brain.input('What is the MBA fee?');brain.audio('Sure, let me check.');brain.complete();
+ const before=cleared();const pending=brain.lookup('MBA fee');
+ assert.equal(cleared(),before,'the acknowledgement must not be cut off');
+ brain.audio('ungrounded draft');assert.deepEqual(audio,['Sure, let me check.']);
+ const response=await pending;assert.equal(response.approvedAnswer,'MBA fee');
+ assert.equal(brain.toolResponseSent(brain.snapshot().turnId),true);
+ brain.audio('grounded answer');assert.deepEqual(audio,['Sure, let me check.','grounded answer']);brain.dispose();
 });
-test('combined verification authenticates every receipt and includes partial uncertainty',async()=>{
- const receipts=[signAnswer({status:'ok',canonicalAnswer:'The fee is 100.'}),signAnswer({status:'not_found'})];
- let received;const r=await verifySpeech(receipts,'Fee is 100; library hours are unavailable.',{model:async(_p,data)=>{received=data;return {ok:true};}});
- assert.equal(r.ok,true);assert.equal(received.answers.length,2);assert.equal(received.answers[1].status,'not_found');
- await assert.rejects(verifySpeech([receipts[0],receipts[1]+'x'],'test'));
- await assert.rejects(verifySpeech([],'test'));
-});
-test('language commands and general definitions do not require college facts; mixed factual requests still do',()=>{
- for(const text of ['Please speak Hindi','Can you reply in English','Hindi mein bolo','हिंदी में बोलो','Switch to Hinglish','What is an engineering degree?','Actually forget that. What is an engineering degree?'])assert.equal(needsKnowledgeReceipt(text),false,text);
- for(const text of ['Speak Hindi and tell me the fees','Hindi mein college ki fees batao','What is the SVPCET engineering degree fee?','Aur Saturday ko?','IT ke liye?'])assert.equal(needsKnowledgeReceipt(text,{lastIntent:'fee'}),true,text);
- assert.equal(needsKnowledgeReceipt('हां।',{lastIntent:'eligibility'},true),true);
-});
-test('provider quota is distinguished from missing college information',async()=>{
- await assert.rejects(structuredModel('test',{}, {env:{GEMINI_API_KEY:'test'},fetchImpl:async()=>({ok:false,status:429})}),e=>e.code==='KNOWLEDGE_MODEL_RATE_LIMITED');
- const answer={status:'service_unavailable',warnings:[{code:'KNOWLEDGE_MODEL_RATE_LIMITED'}]};
- assert.match(approvedText(answer),/request limit/);assert.equal(knowledgeDisplay(answer),approvedText(answer));
+test('a barge-in stops playback and the next turn starts fresh',async()=>{
+ const {brain,audio,cleared}=controller();
+ brain.input('fees');await brain.lookup('BTech fee');brain.toolResponseSent(brain.snapshot().turnId);brain.audio('answer');
+ const before=cleared();brain.interrupt();assert.ok(cleared()>before);
+ brain.audio('stale');assert.deepEqual(audio,['answer']);
+ brain.input('hostel');brain.audio('new reply');assert.deepEqual(audio,['answer','new reply']);brain.dispose();
 });

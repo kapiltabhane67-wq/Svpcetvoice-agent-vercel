@@ -111,7 +111,7 @@ test('eligibility retains complete typed conditions and the unresolved qualifica
   assert.equal(transported.rules,full.rules);
 });
 test('fast voice configuration retains automatic VAD and evidence-independent speech',()=>{
-  assert.equal(LIVE_GENERATION_CONFIG.thinkingConfig.thinkingLevel,'low');
+  assert.equal(LIVE_GENERATION_CONFIG.thinkingConfig.thinkingLevel,'minimal');
   assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.disabled,false);
-  assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.silenceDurationMs,500);
+  assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.silenceDurationMs,350);
 });

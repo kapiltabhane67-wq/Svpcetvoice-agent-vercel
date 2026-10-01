@@ -1,4 +1,3 @@
-import { needsKnowledgeReceipt } from './knowledgeReceipt.js';
 const KNOWLEDGE_RESULT_STATUSES = ['ok', 'needs_clarification', 'not_found', 'historical_only', 'low_confidence', 'conflict', 'service_unavailable', 'restricted'];
 const messages = {
   needs_clarification: 'Could you tell me a little more about what you need?',
@@ -12,7 +11,7 @@ const messages = {
 
 export const KNOWLEDGE_TOOL = {
   name: 'query_svpcet_knowledge',
-  description: 'Look up approved college information and uploaded PDFs before answering college questions. Resolve natural follow-ups such as IT, first year, yes or haan using the ongoing question. A reply to your clarification is a continuation, not small talk. Write a self-contained English question with all known details. Only greetings, thanks and unrelated casual conversation need no lookup. Never substitute model memory for missing college facts.',
+  description: 'Look up verified SVPCET college information. For any college question, first say one short acknowledgement such as "Sure, let me check that" in the language the user is speaking, then call this tool immediately. Do not ask clarifying questions before the lookup; the result says if a detail is missing. Resolve follow-ups such as IT, first year, yes or haan using the ongoing question and write a self-contained English question with all known details. Greetings, thanks, questions about you, and casual conversation need no lookup. Never answer college facts from memory.',
   parameters: { type: 'OBJECT', properties: {
     question: { type: 'STRING', description: 'The factual question, with known programme/topic and caller corrections resolved. No personal identifiers or invented dimensions.' },
     applicantQualification: { type: 'STRING', enum: ['btech','mtech','bba','bca','mba','mca','phd','bsc','diploma','dvoc','hsc'], description: 'Only the previous/completed qualification stated by the caller; never the programme they want to join. Omit if unknown. Keep the target programme and route explicit in question.' },
@@ -23,7 +22,6 @@ export const KNOWLEDGE_TOOL = {
 
 // Static knowledge panels use this helper. Live chat displays the spoken response.
 export function knowledgeDisplay(result) {
-  if(result.status==='service_unavailable'&&result.warnings?.some(w=>w.code==='KNOWLEDGE_MODEL_RATE_LIMITED'))return 'The college information service has reached its request limit. I cannot check that answer right now. Please try again later.';
   if (result.status === 'needs_clarification') return result.clarification || messages.needs_clarification;
   if (!['ok', 'historical_only'].includes(result.status)) return messages[result.status] || messages.service_unavailable;
   return [messages[result.status], result.canonicalAnswer, result.narrativeAnswer?.text]
@@ -44,10 +42,9 @@ export function knowledgeForConversation(result) {
   const answerFacts = (result.facts || []).filter(f => !contributing || contributing.has(f.assertionId));
   return {
     status,
-    speechReceipt: result.speechReceipt || null,
     responseGuidance: supported && result.qualificationAssessment ?
       `Start by saying that personal eligibility for ${result.updatedContext?.program || 'the requested course'} with ${result.qualificationAssessment.qualification.toUpperCase()} is not confirmed by these records. Then explain the supported criteria briefly. Do not add the caller's qualification as an example of a general degree requirement, assume equivalence, or promise admission. Do not end with another callback/contact offer unless the caller asked for it.` :
-      'Answer the current question directly. Keep exact conditions and numbers; do not approximate a minimum threshold or omit its category. No unsolicited request for contact details.',
+      'Answer the current question directly in the language of the latest user message. Say every requested amount exactly, with its category and year; never approximate or summarise amounts. Keep every condition word for word. No unsolicited request for contact details.',
     suggestedReply: knowledgeDisplay({ ...result, status }),
     approvedAnswer: supported ? result.canonicalAnswer || null : null,
     approvedExplanation: supported ? result.narrativeAnswer?.text || null : null,
@@ -79,7 +76,7 @@ export function knowledgeForVoiceTransport(result) {
   const sources=[...new Map((result.sources||[]).map(s=>[JSON.stringify([s.sourceVersionId,s.page]),s])).values()];
   // Complex eligibility conditions benefit from their complete typed context.
   // Keep that existing contract; compact straightforward answers like fees.
-  if(result.qualificationAssessment||['eligibility','admission_overview'].includes(result.knownContext?.lastIntent)){const {speechReceipt,...spoken}=result;return {...spoken,sources};}
+  if(result.qualificationAssessment||['eligibility','admission_overview'].includes(result.knownContext?.lastIntent))return {...result,sources};
   return {
     status:result.status,
     approvedAnswer:result.approvedAnswer,
@@ -99,57 +96,31 @@ export function knowledgeForVoiceTransport(result) {
   };
 }
 
-// Gemini Live uses the session conversation to select tools. No separate model
-// round trip or greeting allowlist sits in front of ordinary conversation.
-export function createBrowserKnowledge({ query, display, release, clearPlayback, validateOutput, onFallback=()=>{}, onMetric = () => {}, onMissingReceipt, onBlocked = () => {}, now = () => performance.now(), timeoutMs = 15000, repairGraceMs = 300 }) {
-  let context = {}, sequence = 0, turn, disposed = false, pendingClarification = false;
-  function reset(awaitingInput = false) {
-    clearTimeout(turn?.retryTimer);
-    clearTimeout(turn?.repairGraceTimer);
+// Gemini Live decides when to call the knowledge tool. Audio streams straight to the
+// speaker; only a draft produced while a lookup is in flight is dropped, so the
+// spoken answer always follows the tool result.
+export function createBrowserKnowledge({ query, display, release, clearPlayback, onMetric = () => {}, now = () => performance.now(), timeoutMs = 15000 }) {
+  let context = {}, sequence = 0, turn, disposed = false;
+  function reset(awaitingInput = false, { keepPlayback = false } = {}) {
     turn?.abort.abort();
-    clearPlayback();
-    turn = { id: ++sequence, input: '', closed: false, responding: false, awaitingInput,
-      requiresReceipt: false, receipt: false, retries: 0,
-      abort: new AbortController(), requests: new Map(), queue: Promise.resolve(), pending: 0, awaitingDelivery: false,
-      answer:null,answers:[],outputText:'',audioBuffer:[],audioSize:0,overflow:false };
+    if (!keepPlayback) clearPlayback();
+    turn = { id: ++sequence, closed: false, responding: false, awaitingInput,
+      abort: new AbortController(), requests: new Map(), queue: Promise.resolve(), pending: 0, awaitingDelivery: false };
   }
   reset();
-  function repair() {
-    clearTimeout(turn.repairGraceTimer);
-    if (disposed || turn.closed || turn.receipt || turn.pending || turn.awaitingDelivery || turn.retries) return;
-    clearPlayback();
-    if (!onMissingReceipt) { turn.closed = true; onBlocked(); return; }
-    turn.retries++;
-    turn.responding = false;
-    const retryTurn = turn;
-    turn.retryTimer = setTimeout(() => {
-      if (disposed || retryTurn !== turn || turn.receipt || turn.closed) return;
-      // A lookup has its own timeout and will return a service-unavailable receipt.
-      if (turn.pending || turn.awaitingDelivery) return;
-      turn.closed = true; onBlocked();
-    }, timeoutMs);
-    onMetric({turnId: turn.id, status: 'missing_knowledge_receipt', retry: 1});
-    onMissingReceipt({turnId: turn.id, question: turn.input, knownContext: {...context}});
-  }
-  function withholdDraft() {
-    if (!turn.retries && !turn.repairGraceTimer) {
-      const draftTurn = turn;
-      turn.repairGraceTimer = setTimeout(() => { if (draftTurn === turn) repair(); }, repairGraceMs);
-    }
-  }
+  const silenced = () => disposed || turn.closed || turn.awaitingInput || turn.pending || turn.awaitingDelivery;
   function lookup(question, { resetContext = false, applicantQualification, replacePreviousAnswers = false } = {}) {
     if (disposed) return Promise.resolve(null);
-    const search = String(question || turn.input).trim();
+    const search = String(question || '').trim();
     if (!search) return Promise.resolve(knowledgeForConversation({ status: 'needs_clarification' }));
-    if (turn.closed || turn.awaitingInput) reset();
+    // A brief acknowledgement spoken before the tool call keeps playing.
+    if (turn.closed || turn.awaitingInput) reset(false, { keepPlayback: true });
     const current = turn;
     const qualification=KNOWLEDGE_TOOL.parameters.properties.applicantQualification.enum.includes(applicantQualification)?applicantQualification:null;
     const key = JSON.stringify([search, Boolean(resetContext), qualification, Boolean(replacePreviousAnswers)]);
     if (current.requests.has(key)) return current.requests.get(key);
     current.pending++;
-    clearTimeout(current.repairGraceTimer);
     current.awaitingDelivery = true;
-    clearPlayback();
     // Serialise questions in one tool batch so context commits in request order.
     // Different questions must not accidentally share the first question's answer.
     const pending = current.queue.then(async () => {
@@ -176,16 +147,6 @@ export function createBrowserKnowledge({ query, display, release, clearPlayback,
           context = { ...result.updatedContext };
         }
         const response = knowledgeForConversation(result || {});
-        if(resetContext||replacePreviousAnswers)current.answers=[];
-        current.answers.push(response);
-        current.answer=current.answers.length===1?response:{
-          ...response,
-          approvedAnswer:current.answers.map(a=>a.approvedAnswer||a.suggestedReply).filter(Boolean).join('\n\n'),
-          suggestedReply:[...new Set(current.answers.map(a=>a.suggestedReply).filter(Boolean))].join('\n\n'),
-          speechReceipts:current.answers.map(a=>a.speechReceipt)
-        };
-        current.outputText='';current.audioBuffer=[];current.audioSize=0;current.overflow=false;
-        pendingClarification=response.status==='needs_clarification';
         onMetric({ turnId: current.id, status: response.status, knowledgeMs: now() - start });
         return response;
       } finally {
@@ -203,61 +164,31 @@ export function createBrowserKnowledge({ query, display, release, clearPlayback,
     input(text) {
       if (disposed || !text?.trim()) return;
       // A late empty ASR 'finished' event must not invalidate a tool result.
-      if (turn.closed || turn.responding || turn.awaitingInput || turn.retries) reset();
-      turn.input += text;
-      turn.requiresReceipt=needsKnowledgeReceipt(turn.input,context,pendingClarification);
+      if (turn.closed || turn.responding || turn.awaitingInput) reset();
     },
     lookup,
     toolResponseSent(turnId) {
       if (disposed || turn.id !== turnId || turn.pending || !turn.awaitingDelivery) return false;
       turn.awaitingDelivery = false;
-      turn.receipt = true;
-      clearTimeout(turn.retryTimer);
-      clearTimeout(turn.repairGraceTimer);
       return true;
     },
     output(text) {
-      if (disposed || turn.closed || turn.awaitingInput || turn.pending || turn.awaitingDelivery) return;
+      if (silenced()) return;
       turn.responding = true;
-      if(turn.requiresReceipt&&!turn.receipt){withholdDraft();return;}
-      if(validateOutput&&turn.answer){turn.outputText+=text||'';return;}
       display(text, null, true);
     },
     audio(data) {
-      if (disposed || turn.closed || turn.awaitingInput || turn.pending || turn.awaitingDelivery) return;
+      if (silenced()) return;
       turn.responding = true;
-      if(turn.requiresReceipt&&!turn.receipt){withholdDraft();return;}
-      if(validateOutput&&turn.answer){turn.audioSize+=String(data).length;if(turn.audioSize>8000000){turn.overflow=true;turn.audioBuffer=[];}else if(!turn.overflow)turn.audioBuffer.push(data);return;}
       release(data);
     },
     complete() {
-      if(disposed||turn.closed)return false;
-      if(turn.pending||turn.awaitingDelivery)return false;
-      if(turn.requiresReceipt&&!turn.receipt) {
-        // Completion of the interrupted draft can race the repair's tool call.
-        // Keep the single bounded repair alive; never retry or close it here.
-        repair();return false;
-      }
-      turn.closed=true;
-      if(validateOutput&&turn.answer){
-        const current=turn;
-        return (async()=>{
-          let verdict;
-          try{verdict=current.overflow?{ok:false}:await validateOutput(current.answer,current.outputText,current.abort.signal);}catch{verdict={ok:false};}
-          if(disposed||current!==turn||current.abort.signal.aborted)return false;
-          if(verdict?.ok){display(current.outputText,null,false);current.audioBuffer.forEach(release);}
-          else{const safe=current.answer.suggestedReply;display(safe,null,false);onFallback(safe);}
-          onMetric({turnId:current.id,status:verdict?.ok?'speech_verified':'approved_answer_fallback'});
-          current.audioBuffer=[];return true;
-        })();
-      }
+      if (disposed || turn.closed || turn.pending || turn.awaitingDelivery) return false;
+      turn.closed = true;
       return true;
     },
-    interrupt({preserveRepair=false}={}) {
-      if(preserveRepair&&turn.retries&&!turn.receipt&&!turn.closed){clearPlayback();turn.responding=false;return;}
-      reset(true);
-    },
+    interrupt() { reset(true); },
     dispose() { disposed = true; reset(true); },
-    snapshot() { return { context: { ...context }, turnId: turn.id, pending: turn.pending > 0, factualAudioEnabled: true }; }
+    snapshot() { return { context: { ...context }, turnId: turn.id, pending: turn.pending > 0 }; }
   };
 }

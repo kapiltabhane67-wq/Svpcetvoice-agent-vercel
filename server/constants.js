@@ -1,1 +1,1 @@
-export const openingFor = () => "Hi, I'm Master Mrunmay, the AI admissions assistant for SVPCET Nagpur. How can I help you today?";
+export const openingFor = () => "Hello! I'm Master Mrunmay, the AI admissions assistant for St. Vincent Pallotti College of Engineering and Technology, Nagpur. How may I help you today?";

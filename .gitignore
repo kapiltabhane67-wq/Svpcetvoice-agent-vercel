@@ -6,3 +6,7 @@ server/data/*.sqlite
 server/data/*.sqlite-shm
 server/data/*.sqlite-wal
 *.log
+tmp/
+coverage/
+.DS_Store
+*.zip

@@ -56,7 +56,6 @@ app.get('/api/health', async (_req, res) => {
     ok: database.connected,
     degraded: !knowledge.ready,
     realtimeConfigured: Boolean(process.env.GEMINI_API_KEY),
-    telephonyConfigured: false,
     provider: 'gemini',
     database,
     knowledge

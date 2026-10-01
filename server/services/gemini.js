@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 
 
-const textModel = () => process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
+const textModel = () => process.env.GEMINI_TEXT_MODEL || 'gemini-3.6-flash';
 const endpointFor = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY || '')}`;
 
 function candidateText(payload) {

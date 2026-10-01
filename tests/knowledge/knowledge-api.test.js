@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import {createKnowledgeRouter,createKnowledgeRateLimiter} from '../../server/routes/knowledge.js';
+import {createKnowledgeRouter,createKnowledgeRateLimiter,queryWithUploads} from '../../server/routes/knowledge.js';
 
 async function api(t,options={}) {
   const app=express();app.use('/api/knowledge',createKnowledgeRouter(options));
@@ -36,4 +36,12 @@ test('API unexpected dependency error is safe and service_unavailable maps to HT
   let fail=true;const post=await api(t,{service:async()=>{if(fail)throw new Error('postgres://secret SELECT api_key');return {status:'service_unavailable'};}});
   let r=await post({question:'MCA eligibility'});assert.equal(r.status,503);assert.doesNotMatch(await r.text(),/postgres|secret|SELECT|api_key|stack/);
   fail=false;r=await post({question:'MCA eligibility'});assert.equal(r.status,503);assert.equal((await r.json()).status,'service_unavailable');
+});
+test('uploaded-document failure falls back to the central service and only reports unavailability when it cannot answer',async()=>{
+  const failing={query:async()=>{throw Object.assign(new Error('limited'),{code:'KNOWLEDGE_MODEL_RATE_LIMITED'});}};
+  const request={question:'MCA eligibility',conversationContext:{}};
+  const answered=await queryWithUploads(request,{managed:failing,central:async()=>({status:'ok',canonicalAnswer:'Verified MCA eligibility.',facts:[],evidence:[]})});
+  assert.equal(answered.status,'ok');assert.equal(answered.canonicalAnswer,'Verified MCA eligibility.');
+  const missing=await queryWithUploads(request,{managed:failing,central:async()=>({status:'not_found',facts:[],evidence:[]})});
+  assert.equal(missing.status,'service_unavailable');assert.deepEqual(missing.warnings,[{code:'KNOWLEDGE_MODEL_RATE_LIMITED'}]);
 });

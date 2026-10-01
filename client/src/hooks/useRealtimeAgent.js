@@ -518,7 +518,7 @@ export function useRealtimeAgent() {
       if (connectionEpoch !== connectionEpochRef.current) return;
       await stop('failed');
       const denied = err.name === 'NotAllowedError' || /permission/i.test(err.message);
-        setError(denied ? 'Microphone access was denied. Enable microphone permission in your browser site settings, then click Reconnect.' : (err.message || 'Could not connect to Master Mrunmay.'));
+        setError(denied ? 'Microphone access was denied. Enable microphone permission in your browser site settings, then click Try again.' : (err.message || 'Could not connect to Master Mrunmay.'));
       setStatus('disconnected');
       setVoiceState('idle');
     }

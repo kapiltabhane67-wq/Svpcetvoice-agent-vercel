@@ -5,14 +5,18 @@ import { validateKnowledgeRequest,BODY_LIMIT } from '../knowledge/service/valida
 import { managedKnowledge } from '../knowledge/managed/service.js';
 import { signAnswer,verifySpeech } from '../knowledge/managed/grounding.js';
 
-export async function queryWithUploads(request) {
+export async function queryWithUploads(request,{managed=managedKnowledge,central=queryKnowledge}={}) {
+  let uploadFailure=null;
   try {
-    const answer=await managedKnowledge.query(request.question,request.conversationContext);
+    const answer=await managed.query(request.question,request.conversationContext);
     if(answer)return answer;
   } catch (error) {
-    return {status:'service_unavailable',updatedContext:request.conversationContext||{},facts:[],evidence:[],warnings:[{code:error.code==='KNOWLEDGE_MODEL_RATE_LIMITED'?error.code:'UPLOADED_KNOWLEDGE_UNAVAILABLE'}]};
+    // Uploaded documents are unavailable; the central typed/RAG service can still answer.
+    uploadFailure=error.code==='KNOWLEDGE_MODEL_RATE_LIMITED'?error.code:'UPLOADED_KNOWLEDGE_UNAVAILABLE';
   }
-  const result=await queryKnowledge(request);
+  const result=await central(request);
+  if(uploadFailure&&['not_found','low_confidence'].includes(result.status))
+    return {status:'service_unavailable',updatedContext:result.updatedContext||request.conversationContext||{},facts:[],evidence:[],warnings:[{code:uploadFailure}]};
   const text=[result.canonicalAnswer,result.narrativeAnswer?.text].filter(Boolean).join(' ');
   const hours=/\b(?:opening|closing|library|office)\b.*\bhours\b|\b(?:open|close)\b.*\btime\b/i.test(request.question);
   const timetable=/\b(?:class|cse|first year|semester)\b.*\btimetable\b|\btimetable\b.*\b(?:class|tomorrow)\b/i.test(request.question);

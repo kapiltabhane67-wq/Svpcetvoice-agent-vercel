@@ -35,6 +35,8 @@ export function requireRoles(...roles) {
     }catch{return unavailable(res);}
   };
 }
+// The page and API share one origin in production; that origin is always trusted.
+export const isSameOrigin=(req,origin)=>Boolean(origin)&&origin===`${req.protocol}://${req.get('host')}`;
 export function mutationGuard(req,res,next) {
   if(['GET','HEAD','OPTIONS'].includes(req.method))return next();
   // A non-simple request header plus explicit Origin validation prevents cookie CSRF,
@@ -44,7 +46,7 @@ export function mutationGuard(req,res,next) {
   const configured=[...(process.env.CLIENT_ORIGIN||'').split(','),process.env.PUBLIC_BASE_URL,
     process.env.VERCEL_URL?`https://${process.env.VERCEL_URL}`:null].filter(Boolean).map(s=>s.trim());
   const local=!secure()&&origin&&/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
-  if(origin&&!configured.includes(origin)&&!local)return res.status(403).json({error:'Request origin verification failed.'});
+  if(origin&&!configured.includes(origin)&&!local&&!isSameOrigin(req,origin))return res.status(403).json({error:'Request origin verification failed.'});
   next();
 }
 export async function issueSession(req,res,user,remember=false) {

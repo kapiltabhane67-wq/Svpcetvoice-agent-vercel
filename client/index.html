@@ -1,19 +1,14 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#11233B"/><title>Radiant College — Admissions</title><script>
-;(() => {
-  if (typeof window === 'undefined') return;
-  try { document.documentElement.setAttribute('data-compat-ready', 'true'); } catch { /* best effort */ }
-  if (typeof window.globalThis === 'undefined') {
-    try { window.globalThis = window; } catch { /* read-only in some embedded browsers */ }
-  }
-  if (typeof window.navigator === 'undefined') {
-    try { Object.defineProperty(window, 'navigator', { value: { userAgent: 'EmbeddedBrowser' }, configurable: true }); } catch { /* best effort */ }
-  }
-  if (typeof window.performance === 'undefined') {
-    try {
-      Object.defineProperty(window, 'performance', {
-        value: { now: () => Date.now(), getEntriesByType: () => [], mark: () => {}, measure: () => {} },
-        configurable: true
-      });
-    } catch { /* best effort */ }
-  }
-})();</script><link rel="stylesheet" href="/assets/legacy-app.css"></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script><script defer src="/assets/legacy-app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#11233B" />
+    <meta name="description" content="Admissions assistant for St. Vincent Pallotti College of Engineering and Technology, Nagpur." />
+    <title>SVPCET Admissions Assistant</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

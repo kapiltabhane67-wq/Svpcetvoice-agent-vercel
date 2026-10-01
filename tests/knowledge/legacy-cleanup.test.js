@@ -24,7 +24,7 @@ test('production import graph has no alternate factual database or diagnostic sp
       if (/\.(js|jsx)$/.test(child)) await visit(child);
     }
   }
-  await visit('server/app.js'); await visit('client/src/App.jsx'); await visit('client/src/legacy-main.jsx');
+  await visit('server/app.js'); await visit('client/src/App.jsx');
   assert.ok(seen.has('server/knowledge/service/queryKnowledge.js'));
   assert.ok(seen.has('client/src/hooks/useVerifiedKnowledge.js'));
   assert.ok(![...seen].some(name => /facts\/stage6|evidenceGate|spokenNormalization/.test(name)));

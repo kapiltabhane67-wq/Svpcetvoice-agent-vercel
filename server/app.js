@@ -12,6 +12,7 @@ import { knowledgeDatabaseHealth } from './db/knowledge.js';
 import knowledgeRouter from './routes/knowledge.js';
 import managedKnowledgeRouter from './routes/managedKnowledge.js';
 import authRouter from './routes/auth.js';
+import { isSameOrigin } from './auth/security.js';
 
 const isProduction = process.env.NODE_ENV === 'production';
 const configuredOrigins = (process.env.CLIENT_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean);
@@ -34,13 +35,13 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
-app.use(cors({
+app.use((req, res, next) => cors({
   credentials: true,
   origin(origin, callback) {
-    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
-    return callback(new Error('Origin is not allowed by CORS.'));
+    if (!origin || allowedOrigins.has(origin) || isSameOrigin(req, origin)) return callback(null, true);
+    return callback(Object.assign(new Error('Origin is not allowed by CORS.'), { status: 403 }));
   }
-}));
+})(req, res, next));
 // Must precede the legacy global parser so the knowledge API's 8 KB limit applies.
 app.use('/api/knowledge', managedKnowledgeRouter);
 app.use('/api/knowledge', knowledgeRouter);
@@ -68,7 +69,11 @@ app.use('/api/calls', callsRouter);
 app.use('/api/applications', applicationsRouter);
 // Retired factual endpoints must never fall through to the SPA or old agents.
 app.use(['/api/website', '/api/telephony'], (_req, res) => res.status(410).json({ error: 'This endpoint is retired.' }));
-app.use((err, _req, res, _next) => { console.error('[Unhandled route error]', err.message); res.status(500).json({ error: 'Unexpected server error.' }); });
+app.use((err, _req, res, _next) => {
+  if (err.status === 403) return res.status(403).json({ error: err.message });
+  console.error('[Unhandled route error]', err.message);
+  res.status(500).json({ error: 'Unexpected server error.' });
+});
 
 const clientDirectory = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'client', 'dist');
 if (!process.env.VERCEL && fs.existsSync(clientDirectory)) {

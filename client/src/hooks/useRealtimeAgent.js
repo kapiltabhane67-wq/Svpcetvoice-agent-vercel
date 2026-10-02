@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiUrl } from '../lib.js';
 import { createBrowserKnowledge, fetchBrowserKnowledge, knowledgeForVoiceTransport, KNOWLEDGE_TOOL } from '../voice/browserKnowledge.js';
 import { createPlaybackCompletion } from '../voice/playbackCompletion.js';
-import { LIVE_GENERATION_CONFIG,LIVE_INPUT_CONFIG } from '../voice/liveConfig.js';
+import { LIVE_CONTEXT_COMPRESSION, LIVE_GENERATION_CONFIG, LIVE_INPUT_CONFIG, LIVE_SESSION_LIMITS } from '../voice/liveConfig.js';
 
 const INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
 const initialLead = { name: '', phone: '', courseInterest: '', callback: null };
+const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
+const WRAP_UP_NOTICE = '(Session notice, not from the visitor) This conversation closes in one minute because of the session time limit. After your current reply, briefly tell the visitor it will end in a minute and that they can start a new conversation any time.';
 const unsupportedTranscriptScript = /[\u3040-\u30ff\u3100-\u312f\u31a0-\u31bf\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/u;
 
 function transcriptForDisplay(text) {
@@ -126,6 +128,7 @@ export function useRealtimeAgent() {
   const socketRef = useRef(null);
   const connectionEpochRef = useRef(0);
   const knowledgeRef = useRef(null);
+  const liveRef = useRef(null);
   const streamRef = useRef(null);
   const audioContextRef = useRef(null);
   const inputSourceRef = useRef(null);
@@ -211,6 +214,9 @@ export function useRealtimeAgent() {
     manualCloseRef.current = true;
     knowledgeRef.current?.dispose();
     knowledgeRef.current = null;
+    liveRef.current?.timers.forEach(clearTimeout);
+    try { liveRef.current?.pending?.close(1000, 'Call ended'); } catch { /* already closed */ }
+    liveRef.current = null;
     const socket = socketRef.current;
     socketRef.current = null;
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'Call ended');
@@ -342,20 +348,24 @@ export function useRealtimeAgent() {
       microphoneNode.connect(silent);
       silent.connect(context.destination);
 
-      const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(session.token)}`;
-      const socket = new WebSocket(url);
-      socketRef.current = socket;
+      const active = () => connectionEpoch === connectionEpochRef.current;
       const knowledge = createBrowserKnowledge({
         timeoutMs:10000,
         query: (question, conversationContext, signal) => fetchBrowserKnowledge(apiUrl('/api/knowledge/query'), question, conversationContext, signal),
-        display: (text, _knowledgeStatus, streaming = false) => { if (socketRef.current !== socket) return; if (!streaming) finishTranscript('aanya'); addLine('aanya', text, streaming); },
+        display: (text, _knowledgeStatus, streaming = false) => { if (!active()) return; if (!streaming) finishTranscript('aanya'); addLine('aanya', text, streaming); },
         release: playAudio,
         clearPlayback
       });
       knowledgeRef.current = knowledge;
-      let setupReady = false;
+      // One conversation may span several WebSocket connections: Gemini closes each
+      // connection after about 10 minutes, and the resume handle carries the
+      // conversation over to a fresh connection.
+      const live = { resumeHandle: null, resuming: false, pending: null, timers: [] };
+      liveRef.current = live;
+
       const sendMicrophoneAudio = (samples) => {
-        if (!setupReady || socket.readyState !== WebSocket.OPEN || !samples?.length) return;
+        const socket = socketRef.current;
+        if (!socket?.ready || socket.readyState !== WebSocket.OPEN || !samples?.length) return;
         try {
           socket.send(JSON.stringify({
             realtimeInput: {
@@ -367,44 +377,124 @@ export function useRealtimeAgent() {
         }
       };
 
+      const failConnection = (reason) => {
+        if (!active()) return;
+        connectionEpochRef.current += 1;
+        live.timers.forEach(clearTimeout);
+        knowledge.dispose();
+        socketRef.current = null;
+        setStatus('disconnected');
+        setVoiceState('idle');
+        setError(reason || 'Connection lost. Your saved details remain safe — reconnect to continue.');
+        releaseAudio();
+        endCallLog('failed');
+      };
 
-      socket.onopen = () => {
-        socket.send(JSON.stringify({
-          setup: {
-            model: `models/${session.model}`,
-            generationConfig: LIVE_GENERATION_CONFIG,
-            realtimeInputConfig: LIVE_INPUT_CONFIG,
-            systemInstruction: { parts: [{ text: session.instructions }] },
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            tools: GEMINI_TOOLS
-          }
-        }));
+      const resume = async () => {
+        if (live.resuming || !live.resumeHandle || !active()) return;
+        live.resuming = true;
+        try {
+          const next = await api(`/api/session?mode=${mode}`);
+          if (active()) openSocket(next, true);
+        } catch {
+          live.resuming = false;
+          failConnection('The conversation could not be continued. Please click Try again.');
+        }
+      };
+
+      const openSocket = (liveSession, resuming) => {
+        const socket = new WebSocket(LIVE_URL + encodeURIComponent(liveSession.token));
+        socket.ready = false;
+        socket.onopen = () => {
+          socket.send(JSON.stringify({
+            setup: {
+              model: `models/${liveSession.model}`,
+              generationConfig: LIVE_GENERATION_CONFIG,
+              realtimeInputConfig: LIVE_INPUT_CONFIG,
+              systemInstruction: { parts: [{ text: liveSession.instructions }] },
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              contextWindowCompression: LIVE_CONTEXT_COMPRESSION,
+              sessionResumption: resuming ? { handle: live.resumeHandle } : {},
+              tools: GEMINI_TOOLS
+            }
+          }));
+        };
+        let messageQueue = Promise.resolve();
+        socket.onmessage = event => { messageQueue = messageQueue.then(() => handleMessage(socket, event)).catch(() => {}); };
+        socket.onerror = () => {
+          if (socketRef.current !== socket || !active()) return;
+          setError('The Gemini Live connection had a problem. Check your connection and API access, then reconnect.');
+        };
+        socket.onclose = (event) => {
+          if (manualCloseRef.current || socket.retired || !active()) return;
+          // The connection being replaced may close before its successor is ready.
+          if (socketRef.current === socket && live.resuming) return;
+          // A dropped connection is resumed; a resume that fails ends the call.
+          if (socketRef.current === socket && live.resumeHandle) { void resume(); return; }
+          failConnection(event.reason);
+        };
+        if (resuming) live.pending = socket; else socketRef.current = socket;
+        return socket;
+      };
+
+      const takeOver = (socket) => {
+        const previous = socketRef.current;
+        socketRef.current = socket;
+        socket.ready = true;
+        live.resuming = false;
+        live.pending = null;
+        if (previous && previous !== socket) {
+          previous.retired = true;
+          try { previous.close(1000, 'Conversation resumed'); } catch { /* already closed */ }
+        }
+        setStatus('connected');
+      };
+
+      const startSessionTimers = () => {
+        live.timers.push(
+          setTimeout(() => {
+            const current = socketRef.current;
+            if (active() && current?.readyState === WebSocket.OPEN) current.send(JSON.stringify({ realtimeInput: { text: WRAP_UP_NOTICE } }));
+          }, LIVE_SESSION_LIMITS.wrapUpMs),
+          setTimeout(async () => {
+            if (!active()) return;
+            await stop('completed');
+            setStatus('disconnected');
+            setError('This conversation reached its 30-minute limit. Click Try again to start a new one.');
+          }, LIVE_SESSION_LIMITS.maxMs)
+        );
       };
 
       const pendingToolCancellations = new Map();
-      let messageQueue = Promise.resolve();
-      const handleMessage = async ({ data }) => {
+      const handleMessage = async (socket, { data }) => {
         try {
           const rawMessage = typeof data === 'string' ? data : await data.text();
-          if (socketRef.current !== socket) return;
+          if (!active() || socket.retired) return;
           const message = JSON.parse(rawMessage);
-          if (message.error) {
-            setError(message.error.message || 'Gemini reported a voice-session problem. Please reconnect.');
-            return;
+          if (message.sessionResumptionUpdate?.resumable && message.sessionResumptionUpdate.newHandle) {
+            live.resumeHandle = message.sessionResumptionUpdate.newHandle;
           }
+          if (message.goAway) { void resume(); return; }
           if (message.setupComplete) {
-            setupReady = true;
+            if (socketRef.current !== socket) { takeOver(socket); return; }
+            socket.ready = true;
             setStatus('connected');
             setVoiceState('listening');
             api('/api/calls/start', { method: 'POST', body: JSON.stringify({ mode }) })
               .then((call) => { callRef.current = call; })
               .catch((err) => setError(`Voice connected, but call logging is unavailable: ${err.message}`));
+            startSessionTimers();
             if (socket.readyState === WebSocket.OPEN) {
               socket.send(JSON.stringify({
                 realtimeInput: { text: 'Start the call now using the required opening line, then wait warmly for the caller.' }
               }));
             }
+            return;
+          }
+          if (socketRef.current !== socket) return;
+          if (message.error) {
+            setError(message.error.message || 'Gemini reported a voice-session problem. Please reconnect.');
             return;
           }
           for (const id of message.toolCallCancellation?.ids || []) for (const batch of pendingToolCancellations.values()) {
@@ -441,9 +531,9 @@ export function useRealtimeAgent() {
               knowledgeIds: new Set(message.toolCall.functionCalls.filter(call => call.name === 'query_svpcet_knowledge').map(call => call.id)) });
             void responses.then(functionResponses => {
               if (socketRef.current !== socket || knowledge.snapshot().turnId !== turnId) return;
-              const active = functionResponses.filter(item => !cancelled.has(item.id) && item.response.result !== null);
-              if (active.length && socket.readyState === WebSocket.OPEN) {
-                socket.send(JSON.stringify({ toolResponse: { functionResponses: active.map(item=>item.name==='query_svpcet_knowledge'?
+              const delivered = functionResponses.filter(item => !cancelled.has(item.id) && item.response.result !== null);
+              if (delivered.length && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ toolResponse: { functionResponses: delivered.map(item=>item.name==='query_svpcet_knowledge'?
                   {...item,response:{result:knowledgeForVoiceTransport(item.response.result)}}:item) } }));
                 knowledge.toolResponseSent(turnId);
               }
@@ -470,21 +560,7 @@ export function useRealtimeAgent() {
         }
       };
 
-      socket.onmessage = event => { messageQueue = messageQueue.then(() => handleMessage(event)).catch(() => {}); };
-      socket.onerror = () => {
-        if (socketRef.current !== socket) return;
-        setError('The Gemini Live connection had a problem. Check your connection and API access, then reconnect.');
-      };
-      socket.onclose = (event) => {
-        if (manualCloseRef.current || socketRef.current !== socket) return;
-        knowledge.dispose();
-        socketRef.current = null;
-        setStatus('disconnected');
-        setVoiceState('idle');
-        setError(event.reason || 'Connection lost. Your saved details remain safe — reconnect to continue.');
-        releaseAudio();
-        endCallLog('failed');
-      };
+      openSocket(session, false);
     } catch (err) {
       if (connectionEpoch !== connectionEpochRef.current) return;
       await stop('failed');

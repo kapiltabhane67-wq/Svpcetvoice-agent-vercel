@@ -113,5 +113,12 @@ test('eligibility retains complete typed conditions and the unresolved qualifica
 test('fast voice configuration retains automatic VAD and evidence-independent speech',()=>{
   assert.equal(LIVE_GENERATION_CONFIG.thinkingConfig.thinkingLevel,'minimal');
   assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.disabled,false);
-  assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.silenceDurationMs,350);
+  assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.silenceDurationMs,500);
+  assert.equal(LIVE_INPUT_CONFIG.automaticActivityDetection.startOfSpeechSensitivity,'START_SENSITIVITY_LOW');
+});
+test('long conversations use context compression and end after 30 minutes with a one-minute notice',async()=>{
+  const {LIVE_CONTEXT_COMPRESSION,LIVE_SESSION_LIMITS}=await import('../../client/src/voice/liveConfig.js');
+  assert.deepEqual(LIVE_CONTEXT_COMPRESSION,{slidingWindow:{}});
+  assert.equal(LIVE_SESSION_LIMITS.maxMs,30*60*1000);
+  assert.equal(LIVE_SESSION_LIMITS.maxMs-LIVE_SESSION_LIMITS.wrapUpMs,60*1000);
 });

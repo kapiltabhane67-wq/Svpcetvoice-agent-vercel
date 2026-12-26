@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {documentRepository} from './repository.js';
-import {generateGeminiEmbedding} from '../rag/embeddingClient.js';
+import {generateLocalEmbedding} from '../rag/embeddingClient.js';
 import {getKnowledgeConfig,isValidAcademicYear} from '../../config/knowledge.js';
 import {instructionLike,isRestrictedQuestion,hasPersonalData} from '../service/validation.js';
 import {normalizeKnowledgeQuery} from '../normalization/normalizeQuery.js';
@@ -52,7 +52,7 @@ export function cosine(a,b){if(a.length!==b.length)return 0;let dot=0,aa=0,bb=0;
 export const MIN_RELEVANCE=0.82;
 const MAX_PASSAGES=4,PASSAGE_WINDOW=0.07;
 const SESSION_KNOWLEDGE_MAX_CHARS=120000;
-export function createManagedKnowledge({repository=documentRepository,embed=generateGeminiEmbedding,env=process.env}={}) {
+export function createManagedKnowledge({repository=documentRepository,embed=generateLocalEmbedding,env=process.env}={}) {
  const config=()=>getKnowledgeConfig({env});
  return {
   repository,
@@ -72,7 +72,7 @@ export function createManagedKnowledge({repository=documentRepository,embed=gene
    // Prepare every embedding before committing the new publication. Last good version remains active.
    for(let i=0;i<chunks.length;i+=4)await Promise.all(chunks.slice(i,i+4).map(async c=>{
     c.vector=(await embed({text:draft.title+'\n'+draft.scope+'\n'+c.text,model:cfg.embeddingModel,dimension:cfg.embeddingDimension,
-     apiKey:env.GEMINI_API_KEY,maxAttempts:2,timeoutMs:10000,task:'document'})).values;
+     maxAttempts:2,timeoutMs:10000,task:'document'})).values;
    }));
    const published={...draft,chunks,model:cfg.embeddingModel,dimension:cfg.embeddingDimension,
     version:crypto.randomUUID(),publishedAt:new Date().toISOString(),approvedBy:actor};
@@ -101,7 +101,7 @@ export function createManagedKnowledge({repository=documentRepository,embed=gene
    if(!records.length)return null;
    // The context reaches the query embedding so short follow-ups ("and for OBC?") still match their topic.
    const queryText=question+'\nKnown question context: '+JSON.stringify(normalized.updatedContext);
-   const vector=(await embed({text:queryText,model:cfg.embeddingModel,dimension:cfg.embeddingDimension,apiKey:env.GEMINI_API_KEY,
+   const vector=(await embed({text:queryText,model:cfg.embeddingModel,dimension:cfg.embeddingDimension,
     task:'query',maxAttempts:1,timeoutMs:6000})).values;
    const words=tokens(question);
    const ranked=records.filter(r=>r.published.model===cfg.embeddingModel).flatMap(r=>r.published.chunks.map(c=>{
@@ -121,3 +121,4 @@ export function createManagedKnowledge({repository=documentRepository,embed=gene
  };
 }
 export const managedKnowledge=createManagedKnowledge();
+

@@ -127,7 +127,11 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
         let rag=await timed('ragMs',()=>retriever(bounded,ragOptions));
         // Stage 7 can offer lexical-only diagnostics; Stage 8 explicitly reports
         // a failed required RAG dependency rather than silently claiming full retrieval.
-        if(rag.status==='service_unavailable'||rag.warnings?.some(w=>w.code==='SEMANTIC_RETRIEVAL_UNAVAILABLE')) {
+        // Semantic embeddings improve recall, but exact and lexical retrieval
+        // remain usable when the optional local embedding endpoint is offline.
+        // The retriever applies evidence thresholds before returning candidates;
+        // preserve those grounded text matches and expose the degraded warning.
+        if(rag.status==='service_unavailable') {
           result.status='service_unavailable';result.warnings.push({code:'REQUIRED_RETRIEVAL_UNAVAILABLE'});
         } else {
           if(rag.status==='not_found'&&context.academicYear===snapshot.academicYear) {
@@ -142,7 +146,7 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
             && e.sourceVersionId&&e.chunkId&&e.sourceUrl);
           result.evidence.push(...safe.slice(0,5).map(publicRagEvidence));
           result.type=plan.route==='hybrid'?'hybrid':'narrative_evidence';
-          if(rag.status==='service_unavailable'||rag.warnings?.some(w=>w.code==='SEMANTIC_RETRIEVAL_UNAVAILABLE'))result.status='service_unavailable';
+          if(rag.status==='service_unavailable')result.status='service_unavailable';
           else if(rag.status==='restricted')result.status='restricted';
           else if(!safe.length)result.status=(rag.evidence?.length||rag.candidatesConsidered>0)?'low_confidence':'not_found';
           else result.status=rag.status;

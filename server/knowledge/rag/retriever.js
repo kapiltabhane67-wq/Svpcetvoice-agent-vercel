@@ -1,6 +1,6 @@
 import { getKnowledgeConfig, isValidAcademicYear } from '../../config/knowledge.js';
 import { normalizeText, tokenize } from '../normalization/text.js';
-import { generateGeminiEmbedding, toPgVector } from './embeddingClient.js';
+import { generateLocalEmbedding, toPgVector } from './embeddingClient.js';
 import { canonicalBranch } from './chunker.js';
 
 const rows = (result) => Array.isArray(result) ? result : (result?.rows || []);
@@ -142,7 +142,7 @@ async function retrieve(database, {
   env = process.env,
   fetchImpl = fetch,
   signal,
-  apiKey = env.GEMINI_API_KEY
+  apiKey = undefined
 }) {
   if (accessClass !== 'public') return { status: 'restricted', candidatesConsidered: 0, evidence: [] };
   if (/\b(candidate|applicant|merit|pet result)\b.*\b(name|phone|email|list|result|address)\b/i.test(query)) {
@@ -185,8 +185,8 @@ async function retrieve(database, {
   let textFinished;
   const textPromise=Promise.all([lexicalPromise,exactPromise]).then(result=>{textFinished=performance.now();return result;});
   const semanticPromise=(async()=>{try {
-    const embedding = await generateGeminiEmbedding({ text: cleanQuery, model: config.embeddingModel,
-      dimension: config.embeddingDimension, apiKey, fetchImpl, task: 'query',
+    const embedding = await generateLocalEmbedding({ text: cleanQuery, model: config.embeddingModel,
+      dimension: config.embeddingDimension, fetchImpl, task: 'query',
       maxAttempts:2,timeoutMs:3500,signal });
     const vectorType=config.embeddingDimension>2000?'halfvec':'vector';
     const vectorParam = base.params.length + 1;
@@ -267,3 +267,4 @@ export async function retrieveEvidence(database,options) {
   catch (_error) { return {status:'service_unavailable',candidatesConsidered:0,evidence:[],
     warnings:[{code:'KNOWLEDGE_RETRIEVAL_UNAVAILABLE'}]}; }
 }
+

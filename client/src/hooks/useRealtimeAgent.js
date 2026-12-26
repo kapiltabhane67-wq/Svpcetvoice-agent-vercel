@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiUrl } from '../lib.js';
 import { createBrowserKnowledge, fetchBrowserKnowledge, knowledgeForVoiceTransport, KNOWLEDGE_TOOL } from '../voice/browserKnowledge.js';
 import { createPlaybackCompletion } from '../voice/playbackCompletion.js';
+import { createInputGate } from '../voice/inputGate.js';
 import { LIVE_CONTEXT_COMPRESSION, LIVE_GENERATION_CONFIG, LIVE_INPUT_CONFIG, LIVE_SESSION_LIMITS } from '../voice/liveConfig.js';
 
 const INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
+const ECHO_TAIL_MS = 250; // room echo outlives playback briefly
 const initialLead = { name: '', phone: '', courseInterest: '', callback: null };
 const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
 const WRAP_UP_NOTICE = '(Session notice, not from the visitor) This conversation closes in one minute because of the session time limit. After your current reply, briefly tell the visitor it will end in a minute and that they can start a new conversation any time.';
@@ -141,6 +143,8 @@ export function useRealtimeAgent() {
     window.dispatchEvent(new CustomEvent('svpcet:playback-complete'));
   }});
   const nextPlaybackTimeRef = useRef(0);
+  const playbackAnalyserRef = useRef(null);
+  const echoGuardUntilRef = useRef(0);
   const manualCloseRef = useRef(false);
   const callRef = useRef(null);
   const transcriptRef = useRef([]);
@@ -206,6 +210,8 @@ export function useRealtimeAgent() {
     streamRef.current = null;
     const context = audioContextRef.current;
     audioContextRef.current = null;
+    playbackAnalyserRef.current = null;
+    echoGuardUntilRef.current = 0;
     if (context && context.state !== 'closed') context.close().catch(() => {});
   }, [clearPlayback]);
 
@@ -281,7 +287,15 @@ export function useRealtimeAgent() {
     buffer.copyToChannel(samples, 0);
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    // The analyser reports how loud the agent currently is, so the input gate can
+    // tell its echo apart from the visitor's voice.
+    if (!playbackAnalyserRef.current || playbackAnalyserRef.current.context !== context) {
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.connect(context.destination);
+      playbackAnalyserRef.current = analyser;
+    }
+    source.connect(playbackAnalyserRef.current);
     const startAt = Math.max(context.currentTime + 0.03, nextPlaybackTimeRef.current);
     source.start(startAt);
     nextPlaybackTimeRef.current = startAt + buffer.duration;
@@ -289,6 +303,7 @@ export function useRealtimeAgent() {
     playbackCompletionRef.current.audio();
     source.onended = () => {
       if(!playbackSourcesRef.current.delete(source))return;
+      echoGuardUntilRef.current = performance.now() + ECHO_TAIL_MS;
       playbackCompletionRef.current.drained(playbackSourcesRef.current.size);
     };
     setVoiceState('speaking');
@@ -363,15 +378,29 @@ export function useRealtimeAgent() {
       const live = { resumeHandle: null, resuming: false, pending: null, timers: [] };
       liveRef.current = live;
 
+      const inputGate = createInputGate();
+      const analyserBuffer = new Float32Array(1024);
+      const outputLevel = () => {
+        const analyser = playbackAnalyserRef.current;
+        if (!analyser) return 0;
+        analyser.getFloatTimeDomainData(analyserBuffer);
+        let sum = 0;
+        for (let index = 0; index < analyserBuffer.length; index += 1) sum += analyserBuffer[index] * analyserBuffer[index];
+        return Math.sqrt(sum / analyserBuffer.length);
+      };
+
       const sendMicrophoneAudio = (samples) => {
         const socket = socketRef.current;
         if (!socket?.ready || socket.readyState !== WebSocket.OPEN || !samples?.length) return;
         try {
-          socket.send(JSON.stringify({
-            realtimeInput: {
-              audio: { data: pcm16Base64(samples, context.sampleRate), mimeType: 'audio/pcm;rate=16000' }
-            }
-          }));
+          const mode = playbackSourcesRef.current.size > 0 ? 'playing' : (performance.now() < echoGuardUntilRef.current ? 'tail' : 'idle');
+          for (const piece of inputGate.process(samples, { sampleRate: context.sampleRate, mode, outputLevel: mode === 'idle' ? 0 : outputLevel() })) {
+            socket.send(JSON.stringify({
+              realtimeInput: {
+                audio: { data: pcm16Base64(piece, context.sampleRate), mimeType: 'audio/pcm;rate=16000' }
+              }
+            }));
+          }
         } catch (err) {
           console.warn('Could not send microphone audio:', err);
         }

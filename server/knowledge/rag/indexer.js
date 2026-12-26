@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { getKnowledgeConfig } from '../../config/knowledge.js';
 import { chunkExtractedSource, deduplicateChunks, RAG_CHUNKING_PIPELINE_VERSION, RAG_PREPROCESSING_VERSION } from './chunker.js';
-import { generateGeminiEmbedding, toPgVector } from './embeddingClient.js';
+import { generateLocalEmbedding, toPgVector } from './embeddingClient.js';
 
 const rows = (result) => Array.isArray(result) ? result : (result?.rows || []);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -70,11 +70,11 @@ async function getOrCreateEmbedding(database, chunk, config, options) {
     WHERE content_hash_sha256=$1 AND preprocessing_version=$2 AND embedding_model=$3 AND embedding_dimension=$4`,
   [chunk.contentHash, RAG_PREPROCESSING_VERSION, config.embeddingModel, config.embeddingDimension]))[0];
   if (existing) return { cacheId: existing.embedding_cache_id, reused: true };
-  const generated = await generateGeminiEmbedding({
+  const generated = await generateLocalEmbedding({
     text: chunk.embeddingText,
     model: config.embeddingModel,
     dimension: config.embeddingDimension,
-    apiKey: options.apiKey,
+    
     fetchImpl: options.fetchImpl || fetch,
     task: 'document'
   });
@@ -126,13 +126,13 @@ async function persistChunk(database, runId, chunk, config) {
 export async function indexRagCorpus(database, {
   env = process.env,
   sourceIds = [],
-  apiKey = env.GEMINI_API_KEY,
+  apiKey = undefined,
   fetchImpl = fetch,
   onProgress = () => {}
 } = {}) {
   const config = getKnowledgeConfig({ env });
   // Validate the requested output shape against the actual API, before DDL/indexing.
-  await generateGeminiEmbedding({text:'SVPCET public retrieval dimension validation',model:config.embeddingModel,
+  await generateLocalEmbedding({text:'SVPCET public retrieval dimension validation',model:config.embeddingModel,
     dimension:config.embeddingDimension,apiKey,fetchImpl});
   const indexName = await ensureVectorIndex(database, config.embeddingModel, config.embeddingDimension);
   await database.query(`INSERT INTO knowledge.settings(key,value,updated_at) VALUES ('embedding_dimension',$1,NOW())
@@ -229,3 +229,4 @@ export async function indexRagCorpus(database, {
     throw error;
   }
 }
+

@@ -38,3 +38,4 @@ export function getPublicKnowledgeConfig(options) {
   const { databaseUrl: _databaseUrl, ...publicConfig } = getKnowledgeConfig(options);
   return publicConfig;
 }
+

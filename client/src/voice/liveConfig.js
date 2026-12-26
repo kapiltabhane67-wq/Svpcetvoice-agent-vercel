@@ -8,9 +8,13 @@ export const LIVE_GENERATION_CONFIG = {
 export const LIVE_INPUT_CONFIG = {
   automaticActivityDetection: {
     disabled: false,
-    // Low start sensitivity keeps short noises and speaker echo from counting as
-    // the visitor starting to speak; 500 ms of silence ends a turn.
+    // Low start sensitivity makes Gemini slower to declare that the visitor started
+    // speaking. prefixPaddingMs only keeps ~200 ms of audio from *before* the detected
+    // start (so the first syllable is not clipped); it is NOT a minimum sound length.
+    // Short noises and echo are rejected client-side by the input gate (inputGate.js).
+    // End-of-turn timing (500 ms of silence) and response latency are unchanged.
     startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
+    prefixPaddingMs: 200,
     endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
     silenceDurationMs: 500
   }

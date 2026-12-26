@@ -1,5 +1,9 @@
-import { neon } from '@neondatabase/serverless';
-import { Agent } from 'undici';
+import { neon, neonConfig } from '@neondatabase/serverless';
+import { Agent, fetch as undiciFetch } from 'undici';
+
+// Use undici's own fetch so the undici Agent below is always compatible.
+// Node's built-in fetch rejects an Agent from a different undici version (Node 26+).
+neonConfig.fetchFunction = undiciFetch;
 import { getKnowledgeConfig } from '../config/knowledge.js';
 
 let cachedClient;

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import multer from 'multer';
@@ -10,14 +11,14 @@ import { requireRoles } from '../auth/security.js';
 const router = Router();
 router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
 const uploadDirectory = path.resolve(process.env.UPLOADS_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads'));
-const useBlobStorage = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+const useBlobStorage = Boolean(process.env.VERCEL || process.env.BLOB_READ_WRITE_TOKEN);
 const useMemoryUploads = Boolean(process.env.VERCEL || useBlobStorage);
 let blobClient = null;
 if (!useMemoryUploads) fs.mkdirSync(uploadDirectory, { recursive: true });
 const allowedTypes = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 const diskStorage = multer.diskStorage({
   destination: uploadDirectory,
-  filename: (_req, file, callback) => callback(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${path.extname(file.originalname).toLowerCase()}`)
+  filename: (_req, file, callback) => callback(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`)
 });
 const upload = multer({
   storage: useMemoryUploads ? multer.memoryStorage() : diskStorage,
@@ -33,7 +34,7 @@ function validDraft(application, token) {
 }
 
 async function persistDocument(file) {
-  const documentId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const documentId = randomUUID();
   if (useBlobStorage) {
     if (!blobClient) blobClient = await import('@vercel/blob');
     const extension = path.extname(file.originalname).toLowerCase();

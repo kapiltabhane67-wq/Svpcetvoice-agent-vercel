@@ -97,7 +97,10 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
   for(const [order,e] of chunks.entries()) {
     // Do not blend historical and current prose in a current answer.
     if(status==='ok'&&(e.classification==='historical'||e.academicYear&&e.academicYear!==academicYear))continue;
-    if(unsafe(e.text)||identifiers(e.text))continue;
+    // Apply the personal-data check to each exact excerpt below. Rejecting the
+    // whole chunk here can hide unrelated public guidance when it also lists
+    // an official office phone number.
+    if(unsafe(e.text))continue;
     if(!tokens(e.text).some(t=>focus.includes(t)))continue;
     // Stay with the directly relevant retrieved source; do not mix a generic
     // regulation into a programme-specific notice merely to lengthen the answer.

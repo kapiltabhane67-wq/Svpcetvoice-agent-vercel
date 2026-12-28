@@ -19,7 +19,7 @@ test('programme aliases resolve to canonical identifiers', () => {
   const cases = [
     ['b tech', 'btech'], ['btech', 'btech'], ['B.Tech', 'btech'], ['BTEC', 'btech'],
     ['M.Tech', 'mtech'], ['BBA', 'bba'], ['BCA', 'bca'], ['MBA', 'mba'],
-    ['MCA', 'mca'], ['Ph.D.', 'phd']
+    ['MCA', 'mca'], ['Ph.D.', 'phd'], ['B.Voc', 'bvoc'], ['Bachelor of Vocation', 'bvoc']
   ];
   for (const [query, expected] of cases) {
     assert.equal(resolve(query).resolved.program, expected, query);

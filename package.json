@@ -23,6 +23,7 @@
     "knowledge:extract-facts": "node server/scripts/extractVerifiedFacts.js",
     "knowledge:validate-facts": "node server/scripts/validateVerifiedFacts.js",
     "knowledge:index-rag": "node server/scripts/indexRagCorpus.js",
+    "knowledge:ingest-bvoc-status": "node server/scripts/ingestUserProvidedBVocStatus.js",
     "knowledge:validate-rag": "node server/scripts/validateRagIndex.js",
     "knowledge:validate-rag-integrity": "node server/scripts/validateRagIntegrity.js",
     "knowledge:evaluate-rag": "node server/scripts/evaluateRagRetrieval.js",

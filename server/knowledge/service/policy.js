@@ -19,6 +19,12 @@ export function planKnowledgeRoute(question,normalization) {
   const independentTopic=/\b(transport|bus|buses)\b/.test(text)?'transport':
     /\b(placements?|recruiters?|internships?|salary package)\b/.test(text)?'placements':null;
   let route='structured', types=[];
+  // B.Voc has a user-confirmed discontinued-admissions status, not a current
+  // typed intake or eligibility table. Route status and availability questions
+  // to the cited RAG source instead of asking the user to repeat the programme.
+  const bvocStatus=c.program==='bvoc'&&!numeric&&
+    /\b(admission|admissions|accepting|apply|intake|available|discontinued|stopped|offered|programme|program)\b/.test(text);
+  if(bvocStatus) { intent='admission_process'; route='rag'; }
   if(independentTopic && intent!=='contact') {
     intent=independentTopic;
     // No typed transport charge/placement metric exists yet. Never substitute

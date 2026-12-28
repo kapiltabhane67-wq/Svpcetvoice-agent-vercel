@@ -28,7 +28,9 @@ function focusFor(question,intent) {
       ? [...new Set([...tokens(question).filter(t=>!stop.has(t)),...focus.filter(t=>new RegExp('\\b'+t+'\\b','i').test(question))])]
       : focus;
   }
-  if(intent==='admission_process')return ['admission','admissions','apply','application','register','registration','procedure','cap','interview','verification'];
+  if(intent==='admission_process')return /\bb\s*\.?\s*voc\b/i.test(question)
+    ?['voc','admission','admissions','apply','application','register','registration','procedure','cap','interview','verification','intake','final','discontinued','future','accepting','stopped']
+    :['admission','admissions','apply','application','register','registration','procedure','cap','interview','verification'];
   if(intent==='placements')return ['placement','placements','recruiters','internships','recruitment'];
   if(intent==='transport')return ['transport','bus','buses','routes'];
   if (/progress\s+seminar/i.test(question)) return ['progress','seminar','presentation','literature','slides','synopsis'];
@@ -112,6 +114,7 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
     // institutional office numbers before checking, so applicant data still
     // rejects the entire source chunk.
     if(unsafe(e.text)||identifiers(e.text))continue;
+      if(/^This statement was explicitly confirmed by the user\b/i.test(clean(e.text)))continue;
     if(!tokens(e.text).some(t=>focus.includes(t)))continue;
     // Stay with the directly relevant retrieved source; do not mix a generic
     // regulation into a programme-specific notice merely to lengthen the answer.
@@ -124,7 +127,7 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
       const start=source.indexOf(text);
       if(start<0)continue; // Never emit repaired, reconstructed or fabricated text.
       const hits=new Set(tokens(text).filter(t=>focus.includes(t))).size;
-      if(intent==='admission_process'&&(!hits||!tokens(text).some(t=>['must','should','shall','required','requires','apply','register','submit','conducted','admission','admissions'].includes(t))))continue;
+      if(intent==='admission_process'&&(!hits||!tokens(text).some(t=>['must','should','shall','required','requires','apply','register','submit','conducted','admission','admissions','intake','discontinued','stopped','accepting','final'].includes(t))))continue;
       if(intent==='admission_process'&&/\bfinal decision\b/i.test(text)&&! /\b(apply|register|submit|verification|interview)\b/i.test(text))continue;
       // A specific facility question must match the named feature, not merely
       // the word "hostel" in a general facility list.
@@ -183,8 +186,10 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
     academicYear:chunk.academicYear,classification:chunk.classification,
     normalizedRange:{start,end},evidenceTextHash:crypto.createHash('sha256').update(clean(chunk.text)).digest('hex')}));
   const years=[...new Set(segments.map(s=>s.academicYear).filter(Boolean))];
+  const userProvided=segments.every(s=>String(s.sourceUrl).startsWith('user-provided://'));
   const prefix=status==='historical_only'?`Historical/reference information${years.length?' — '+years.join(', '):''}; not confirmed for the current year.`:
-    `From the retrieved official guidance${years.length?' ('+years.join(', ')+')':''}:`;
+    userProvided?'From user-provided information (not a published college document):':
+      `From the retrieved college guidance${years.length?' ('+years.join(', ')+')':''}:`;
   return {status,narrative:{text:prefix+'\n\n'+segments.map(s=>s.text).join('\n\n'),segments,
     generation:{method:'source-exact-extraction',version:NARRATIVE_VERSION,modelUsed:false,
       numericPolicy:hybrid?'typed-answer-only':'verbatim-evidence; not promoted to typed facts'}}};

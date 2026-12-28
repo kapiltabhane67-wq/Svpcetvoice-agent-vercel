@@ -21,6 +21,15 @@ test('PET explanatory answer is extracted only from final evidence with exact pr
  const evidence=[chunk('The PET examination has research methodology and subject-specific sections. The examination is conducted in English.')];
  const r=compose(evidence);assert.equal(r.status,'ok');prove(r.narrative,evidence);assert.match(r.narrative.text,/research methodology/);
 });
+test('user-provided evidence keeps its provenance in the answer wording',()=>{
+ const evidence=[chunk('The 2025 intake was the final B.Voc intake. B.Voc is discontinued for future admissions from 2026 onward.',{
+  sourceId:'user-bvoc',sourceVersionId:'user-bvoc-v1',sourceTitle:'SVPCET B.Voc Programme Status (user-provided)',
+  sourceUrl:'user-provided://svpcet/bvoc-final-intake-2025',text:'The 2025 intake was the final B.Voc intake. B.Voc is discontinued for future admissions from 2026 onward.'
+ })];
+ const r=composeNarrative({question:'What is the B.Voc admission status?',intent:'admission_process',status:'ok',evidence,academicYear:'2026-27'});
+ assert.equal(r.status,'ok');assert.match(r.narrative.text,/user-provided information/);assert.doesNotMatch(r.narrative.text,/official guidance/);
+ assert.match(r.narrative.text,/2025 intake was the final B\.Voc intake/);
+});
 test('numbers and leading-zero codes are source-exact, never rounded or normalized away',()=>{
  const evidence=[chunk('The PET application fee is ₹20,739. The PET qualifying percentage is 45%. The DTE code is 0417424210.')];
  const r=compose(evidence);prove(r.narrative,evidence);for(const value of ['₹20,739','45%','0417424210'])assert.ok(r.narrative.text.includes(value));

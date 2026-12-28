@@ -9,6 +9,7 @@ export const PROGRAMMES = Object.freeze([
   entity('mtech', ['m tech', 'mtech', 'master of technology']),
   entity('bba', ['bba', 'b b a', 'bachelor of business administration']),
   entity('bca', ['bca', 'b c a', 'bachelor of computer application', 'bachelor of computer applications']),
+  entity('bvoc', ['b voc', 'bvoc', 'b vocational', 'bachelor of vocation', 'bachelor of vocational studies']),
   entity('mba', ['mba', 'm b a', 'master of business administration']),
   entity('mca', ['mca', 'm c a', 'master of computer application', 'master of computer applications']),
   entity('phd', ['phd', 'ph d', 'doctor of philosophy', 'doctoral programme', 'doctoral program'])

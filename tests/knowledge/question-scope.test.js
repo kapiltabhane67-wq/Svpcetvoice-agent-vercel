@@ -32,6 +32,19 @@ test('catalogue ignores stale branch/route/category without erasing conversation
   assert.equal(plan('List all college courses').s.context.program,null);
   assert.equal(plan('List all B.Tech branches, not only CSE').s.context.branch,null);
 });
+
+test('B.Voc admission status uses RAG and does not ask which programme',()=>{
+  for(const question of [
+    'Is B.Voc still accepting new admissions?',
+    'What is the status of B.Voc admissions after 2025?',
+    'Was 2025 the last B.Voc intake?'
+  ]) {
+    const {n,p}=plan(question,{});
+    assert.equal(n.updatedContext.program,'bvoc',question);
+    assert.equal(p.route,'rag',question);
+    assert.deepEqual(p.missing,[],question);
+  }
+});
 for(const q of ['What is the fee?','What documents are needed?','What is eligibility?','What is the sanctioned intake?','What is course duration?','What is the deadline?','What is the cutoff?'])test(`applicability is NOT broadened for ${q}`,()=>{
   const {s}=plan(q);assert.equal(s.context.admissionRoute,'direct_second_year');assert.equal(s.context.category,'obc');
 });

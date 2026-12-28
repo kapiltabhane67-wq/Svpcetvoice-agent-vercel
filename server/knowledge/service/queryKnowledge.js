@@ -133,8 +133,11 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
           if(!overviewQueries||first.status==='service_unavailable')return first;
           const second=await retriever(bounded,{...ragOptions,query:overviewQueries[1]});
           if(second.status==='service_unavailable')return second;
-          const evidence=[...new Map([...(first.evidence||[]),...(second.evidence||[])].map(e=>[e.chunkId,e])).values()];
-          return {...first,evidence:evidence.slice(0,8),candidatesConsidered:(first.candidatesConsidered||0)+(second.candidatesConsidered||0),
+          // Reserve room for both the institutional profile and programme
+          // evidence before the public response applies its output limit.
+          const evidence=[...new Map([...(first.evidence||[]).slice(0,3),...(second.evidence||[]).slice(0,5)]
+            .map(e=>[e.chunkId,e])).values()];
+          return {...first,evidence,candidatesConsidered:(first.candidatesConsidered||0)+(second.candidatesConsidered||0),
             warnings:[...(first.warnings||[]),...(second.warnings||[])]};
         });
         // Stage 7 can offer lexical-only diagnostics; Stage 8 explicitly reports

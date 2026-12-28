@@ -10,8 +10,12 @@ const unsafe = text => instructionLike(text) || /\b(?:system|developer|assistant
 // Public regulations mentioning candidate scores/merit-list procedures are not
 // themselves candidate records. Access classification is enforced before this
 // extra content check; actual identifying fields remain excluded.
-const identifiers = text => /\b(?:candidate|applicant|student)\s+(?:name|phone|email|id|roll number)\s*[:|]/i.test(text) || hasPersonalData(text.replace(
-  /\b(?:DTE|institute|programme|option)\s+code\s+(?:is\s+)?\d{5,12}\b/gi, 'official code'));
+const identifiers = text => {
+  const inspected=String(text||'').replace(/\b(?:scholarship queries|admissions? office|reception|accounts? department|official contact)\b[^.\n]{0,80}(?:\+?91[\s-]*)?\d[\d\s().-]{8,}\d/gi,'official office contact')
+    .replace(/\b(?:DTE|institute|programme|option)\s+code\s+(?:is\s+)?\d{5,12}\b/gi,'official code');
+  return /\b(?:candidate|applicant|student)\s+(?:name|phone|email|id|roll number)\s*[:|]/i.test(inspected)
+    ||hasPersonalData(inspected);
+};
 const quantitative = text => /\d|[₹%]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|lakh|crore|percent|rupees|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(text);
 const overlap = (a,b) => { const sa=new Set(tokens(a)),sb=new Set(tokens(b));return [...sa].filter(t=>sb.has(t)).length/Math.max(1,Math.min(sa.size,sb.size)); };
 
@@ -104,10 +108,10 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
   for(const [order,e] of chunks.entries()) {
     // Do not blend historical and current prose in a current answer.
     if(status==='ok'&&(e.classification==='historical'||e.academicYear&&e.academicYear!==academicYear))continue;
-    // Apply the personal-data check to each exact excerpt below. Rejecting the
-    // whole chunk here can hide unrelated public guidance when it also lists
-    // an official office phone number.
-    if(unsafe(e.text))continue;
+    // Keep the chunk-wide PII guard. `identifiers` masks only clearly labelled
+    // institutional office numbers before checking, so applicant data still
+    // rejects the entire source chunk.
+    if(unsafe(e.text)||identifiers(e.text))continue;
     if(!tokens(e.text).some(t=>focus.includes(t)))continue;
     // Stay with the directly relevant retrieved source; do not mix a generic
     // regulation into a programme-specific notice merely to lengthen the answer.

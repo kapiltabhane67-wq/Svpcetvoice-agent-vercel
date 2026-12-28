@@ -22,13 +22,16 @@ test('PET explanatory answer is extracted only from final evidence with exact pr
  const r=compose(evidence);assert.equal(r.status,'ok');prove(r.narrative,evidence);assert.match(r.narrative.text,/research methodology/);
 });
 test('user-provided evidence keeps its provenance in the answer wording',()=>{
- const evidence=[chunk('The 2025 intake was the final B.Voc intake. B.Voc is discontinued for future admissions from 2026 onward.',{
+ const evidence=[chunk('The 2025 intake was the final B.Voc intake at SVPCET, Nagpur. The college discontinued B.Voc for new admissions from 2026 onward. This status applies only to new admissions; it does not mean students who were already enrolled were withdrawn. After the 2025 intake, the college stopped accepting new B.Voc students.',{
   sourceId:'user-bvoc',sourceVersionId:'user-bvoc-v1',sourceTitle:'SVPCET B.Voc Programme Status (user-provided)',
-  sourceUrl:'user-provided://svpcet/bvoc-final-intake-2025',text:'The 2025 intake was the final B.Voc intake. B.Voc is discontinued for future admissions from 2026 onward.'
+  sourceUrl:'user-provided://svpcet/bvoc-final-intake-2025'
  })];
  const r=composeNarrative({question:'What is the B.Voc admission status?',intent:'admission_process',status:'ok',evidence,academicYear:'2026-27'});
  assert.equal(r.status,'ok');assert.match(r.narrative.text,/user-provided information/);assert.doesNotMatch(r.narrative.text,/official guidance/);
  assert.match(r.narrative.text,/2025 intake was the final B\.Voc intake/);
+ assert.match(r.narrative.text,/B\.Voc for new admissions from 2026 onward/);
+ assert.match(r.narrative.text,/already enrolled were withdrawn/);
+ assert.ok(r.narrative.text.trim().endsWith('After the 2025 intake, the college stopped accepting new B.Voc students.'));
 });
 test('numbers and leading-zero codes are source-exact, never rounded or normalized away',()=>{
  const evidence=[chunk('The PET application fee is ₹20,739. The PET qualifying percentage is 45%. The DTE code is 0417424210.')];

@@ -2,9 +2,9 @@
 
 ## New admissions
 
-The 2025 intake was the final B.Voc intake at SVPCET, Nagpur. The college stopped accepting new students into B.Voc after the 2025 intake. B.Voc is discontinued for future admissions from 2026 onward.
+The 2025 intake was the final B.Voc intake at SVPCET, Nagpur. The college discontinued B.Voc for new admissions from 2026 onward.
 
-This status is about new admissions. It does not mean that students who were already enrolled were withdrawn.
+This status applies only to new admissions; it does not mean students who were already enrolled were withdrawn. After the 2025 intake, the college stopped accepting new B.Voc students.
 
 ## Provenance
 

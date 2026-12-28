@@ -124,7 +124,10 @@ for (const question of [
     answer: response.narrativeAnswer || response.canonicalAnswer,
     citedSourceIds: [...new Set(response.evidence.map((evidence) => evidence.sourceId))],
     citedSourceTitles: [...new Set(response.evidence.map((evidence) => evidence.sourceTitle))],
-    citedThisSource: response.evidence.some((evidence) => evidence.sourceId === sourceId)
+    citedThisSource: response.evidence.some((evidence) => evidence.sourceId === sourceId),
+    endsWithPastTenseClosure: response.narrativeAnswer?.text.trim().endsWith(
+      'After the 2025 intake, the college stopped accepting new B.Voc students.'
+    ) || false
   });
 }
 
@@ -140,4 +143,4 @@ console.log(JSON.stringify({
 }, null, 2));
 
 if (indexed.status !== 'succeeded' || !stored?.[0]?.retrievable_chunks
-  || retrievalChecks.some((check) => !check.citedThisSource)) process.exitCode = 1;
+  || retrievalChecks.some((check) => !check.citedThisSource || !check.endsWithPastTenseClosure)) process.exitCode = 1;

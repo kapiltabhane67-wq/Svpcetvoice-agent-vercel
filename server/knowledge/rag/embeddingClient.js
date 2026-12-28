@@ -8,6 +8,8 @@ export async function generateLocalEmbedding({
   text,
   model = process.env.KNOWLEDGE_EMBEDDING_MODEL || 'Qwen/Qwen3-Embedding-0.6B',
   dimension = Number(process.env.KNOWLEDGE_EMBEDDING_DIMENSION || 1024),
+  apiKey,
+  forceGemini = false,
   endpoint = process.env.LOCAL_EMBEDDING_URL || 'http://127.0.0.1:8003/v1/embeddings',
   fetchImpl = fetch,
   task = 'document',
@@ -21,16 +23,16 @@ export async function generateLocalEmbedding({
   const input = task === 'query'
     ? "Instruct: Retrieve approved SVPCET passages relevant to the student's question.\nQuery: " + text
     : String(text);
-  if (process.env.VERCEL) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw Object.assign(new Error('GEMINI_API_KEY is required for Gemini embeddings on Vercel.'), { code: 'GEMINI_API_KEY_MISSING', retryable: false });
+  if (forceGemini || process.env.VERCEL) {
+    const geminiApiKey = apiKey || process.env.GEMINI_API_KEY;
+    if (!geminiApiKey) throw Object.assign(new Error('GEMINI_API_KEY is required for Gemini embeddings on Vercel.'), { code: 'GEMINI_API_KEY_MISSING', retryable: false });
     let lastError;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:embedContent`, {
           method: 'POST',
           signal: signal || AbortSignal.timeout(timeoutMs),
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiApiKey },
           body: JSON.stringify({ content: { parts: [{ text: input }] }, output_dimensionality: dimension })
         });
         const payload = await response.json().catch(() => ({}));
@@ -78,6 +80,12 @@ export async function generateLocalEmbedding({
     }
   }
   throw lastError;
+}
+
+// Explicit Gemini entry point for ingestion and compatibility with callers
+// that validate the configured remote provider outside Vercel.
+export function generateGeminiEmbedding(options = {}) {
+  return generateLocalEmbedding({ ...options, forceGemini: true });
 }
 
 export function toPgVector(values) {

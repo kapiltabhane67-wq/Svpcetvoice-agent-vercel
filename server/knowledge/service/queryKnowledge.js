@@ -152,6 +152,7 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
         if(rag.status==='service_unavailable') {
           result.status='service_unavailable';result.warnings.push({code:'REQUIRED_RETRIEVAL_UNAVAILABLE'});
         } else {
+          result.warnings.push(...(rag.warnings||[]));
           if(rag.status==='not_found'&&context.academicYear===snapshot.academicYear) {
             for(const year of await repo.historicalYears()) {
               if(year>=context.academicYear)continue;

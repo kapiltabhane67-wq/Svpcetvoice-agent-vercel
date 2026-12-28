@@ -74,6 +74,8 @@ async function getOrCreateEmbedding(database, chunk, config, options) {
     text: chunk.embeddingText,
     model: config.embeddingModel,
     dimension: config.embeddingDimension,
+    apiKey: options.apiKey,
+    forceGemini: Boolean(options.apiKey),
     
     fetchImpl: options.fetchImpl || fetch,
     task: 'document'
@@ -133,7 +135,7 @@ export async function indexRagCorpus(database, {
   const config = getKnowledgeConfig({ env });
   // Validate the requested output shape against the actual API, before DDL/indexing.
   await generateLocalEmbedding({text:'SVPCET public retrieval dimension validation',model:config.embeddingModel,
-    dimension:config.embeddingDimension,apiKey,fetchImpl});
+    dimension:config.embeddingDimension,apiKey,forceGemini:Boolean(apiKey),fetchImpl});
   const indexName = await ensureVectorIndex(database, config.embeddingModel, config.embeddingDimension);
   await database.query(`INSERT INTO knowledge.settings(key,value,updated_at) VALUES ('embedding_dimension',$1,NOW())
     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`, [String(config.embeddingDimension)]);

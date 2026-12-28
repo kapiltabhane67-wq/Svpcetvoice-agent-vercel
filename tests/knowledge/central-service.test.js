@@ -139,12 +139,14 @@ test('narrative returns bounded evidence; hybrid includes exact typed PET assert
 });
 
 test('RAG dependency failures do not masquerade as not_found or break independent structured answers',async()=>{
-  for(const rag of [{status:'service_unavailable',evidence:[]},
-    {status:'ok',evidence:[ragChunk()],warnings:[{code:'SEMANTIC_RETRIEVAL_UNAVAILABLE'}]}]) {
-    const {service,calls}=setup({facts:[fact()],rag});
-    assert.equal((await service({question:'Explain PET pattern'})).status,'service_unavailable');
-    assert.equal((await service({question:'B.Tech first year OBC girls fee'})).status,'ok');assert.equal(calls.rag,1);
-  }
+  const unavailable=setup({facts:[fact()],rag:{status:'service_unavailable',evidence:[]}});
+  assert.equal((await unavailable.service({question:'Explain PET pattern'})).status,'service_unavailable');
+  assert.equal((await unavailable.service({question:'B.Tech first year OBC girls fee'})).status,'ok');
+  assert.equal(unavailable.calls.rag,1);
+  const degraded=setup({rag:{status:'ok',evidence:[ragChunk()],warnings:[{code:'SEMANTIC_RETRIEVAL_UNAVAILABLE'}]}});
+  const response=await degraded.service({question:'Explain PET pattern'});
+  assert.equal(response.status,'ok');assert.equal(response.warnings[0]?.code,'SEMANTIC_RETRIEVAL_UNAVAILABLE');
+  assert.equal(response.evidence[0].chunkId,'pet_chunk');
 });
 
 test('unexpected dependencies fail safely without secrets or SQL; generation changes reject mixed package',async()=>{

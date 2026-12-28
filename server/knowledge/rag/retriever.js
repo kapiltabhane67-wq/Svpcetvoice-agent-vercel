@@ -76,7 +76,11 @@ export function distinctTop(candidates, limit) {
 export function relevantConflicts(conflicts, query) {
   const patterns={
     programme_code:/\b(code|codes|option)\b/i,bba_entrance_documents:/\bbba\b/i,
-    transport:/\b(bus|transport)\b/i,dsy_fee:/(?=.*\b(dsy|tfws|lateral|second year)\b)(?=.*\b(fee|fees|tfws|cost)\b)/i,
+    // The transport conflict describes the retired 2025-26 PDF only. Current
+    // 2026-27 user-verified guidance says service is available and directs
+    // callers to Reception for current routes, timings and fares.
+    transport:/\b(?:2025\s*[-–]\s*26|historical bus|old bus pdf)\b/i,
+    dsy_fee:/(?=.*\b(dsy|tfws|lateral|second year)\b)(?=.*\b(fee|fees|tfws|cost)\b)/i,
     admission_process:/\b(historical|2019|2020|old)\b/i,hostel_fees:/(?=.*\bhostel\b)(?=.*\b(fee|fees|cost|charges|rent|payment)\b)/i,
     ilq_dates:/\b(date|dates|deadline|schedule)\b/i,mtech_cap_url:/\b(portal|url|link)\b/i,
     phd_pet_dates:/\b(date|dates|timetable|schedule)\b/i,phd_vacancy:/\b(vacancy|vacancies|supervisor|supervisors)\b/i

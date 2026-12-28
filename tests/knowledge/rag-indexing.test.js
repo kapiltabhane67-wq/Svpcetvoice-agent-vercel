@@ -84,6 +84,13 @@ test('PET pattern does not inherit unrelated supervisor-vacancy warnings',()=>{
   assert.equal(relevantConflicts(conflicts,'phd supervisor vacancies')[0].conflictId,'v');
 });
 
+test('historical bus PDF conflict does not block current 2026-27 transport guidance',()=>{
+  const conflicts=[{conflictId:'bus',topic:'transport'}];
+  assert.deepEqual(relevantConflicts(conflicts,'What transport is available?'),[]);
+  assert.deepEqual(relevantConflicts(conflicts,'What are the 2026-27 bus routes and fares?'),[]);
+  assert.equal(relevantConflicts(conflicts,'Show the historical 2025-26 bus PDF routes')[0].conflictId,'bus');
+});
+
 test('ranking respects scoped authority, explicit historical year, and deterministic ties',()=>{
   const candidates=[
     {chunk_id:'hub',classification:'current',academic_year:'2026-27',authority_priority:20,fusion:0.06},

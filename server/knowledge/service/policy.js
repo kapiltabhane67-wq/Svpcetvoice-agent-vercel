@@ -47,7 +47,7 @@ export function planKnowledgeRoute(question,normalization) {
     case 'contact':types=['contact_point'];break;
     case 'duration':types=['programme_duration'];break;
     case 'cutoff':types=['cutoff'];break;
-    case 'phd':case 'admission_process':case 'scholarship':case 'hostel':
+    case 'phd':case 'admission_process':case 'scholarship':case 'hostel':case 'college_overview':
     case 'placements':case 'transport':case 'facilities':route='rag';break;
     case 'programme':case 'branch':types=['sanctioned_intake'];break;
     // Application/callback queries have no side effects in this knowledge service.

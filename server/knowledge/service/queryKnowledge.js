@@ -119,12 +119,24 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
         if(snapshot.embeddingModel!==config.embeddingModel||snapshot.embeddingDimension!==config.embeddingDimension)
           throw new Error('Embedding configuration mismatch');
         const ragEnv={...env,ACTIVE_ACADEMIC_YEAR:snapshot.academicYear};
-        const ragOptions={query:valid.question,normalizedEntities:context,intent:plan.intent,
+        const overviewQueries=plan.intent==='college_overview'?[ 
+          'SVPCET at a Glance accreditation status established management affiliation RTMNU campus address',
+          'SVPCET B.Tech MBA MCA 2026-27 offered programmes branches undergraduate postgraduate'
+        ]:null;
+        const ragOptions={query:overviewQueries?.[0]||valid.question,normalizedEntities:context,intent:plan.intent,
           academicYear:context.academicYear,accessClass:'public',env:ragEnv,limit:5,
           // Older indexed chunks have no transport/facilities topic label.
           // Search their text, retaining source/year/access constraints.
-          filters:['transport','facilities'].includes(plan.intent)?{topic:null}:{}};
-        let rag=await timed('ragMs',()=>retriever(bounded,ragOptions));
+          filters:['transport','facilities','college_overview'].includes(plan.intent)?{topic:null}:{}};
+        let rag=await timed('ragMs',async()=>{
+          const first=await retriever(bounded,ragOptions);
+          if(!overviewQueries||first.status==='service_unavailable')return first;
+          const second=await retriever(bounded,{...ragOptions,query:overviewQueries[1]});
+          if(second.status==='service_unavailable')return second;
+          const evidence=[...new Map([...(first.evidence||[]),...(second.evidence||[])].map(e=>[e.chunkId,e])).values()];
+          return {...first,evidence:evidence.slice(0,8),candidatesConsidered:(first.candidatesConsidered||0)+(second.candidatesConsidered||0),
+            warnings:[...(first.warnings||[]),...(second.warnings||[])]};
+        });
         // Stage 7 can offer lexical-only diagnostics; Stage 8 explicitly reports
         // a failed required RAG dependency rather than silently claiming full retrieval.
         // Semantic embeddings improve recall, but exact and lexical retrieval

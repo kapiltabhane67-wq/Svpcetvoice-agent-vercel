@@ -20,6 +20,7 @@ const INTENT_RULES = Object.freeze([
   { intent: 'placements', priority: 90, phrases: ['placement', 'placements', 'recruiters', 'internships', 'salary package'] },
   { intent: 'transport', priority: 90, phrases: ['transport', 'bus', 'buses', 'bus routes'] },
   { intent: 'facilities', priority: 85, phrases: ['facilities', 'campus', 'library', 'laboratories', 'sports'] },
+  { intent: 'college_overview', priority: 95, phrases: ['tell me about your college', 'tell me about the college', 'give me details about your college', 'give me detail about your college', 'college details', 'college information', 'college overview', 'about your college', 'about the college', 'what is your college', 'how is your college', 'describe the college'] },
   { intent: 'admission_process', priority: 80, phrases: ['admission process', 'procedure', 'how to apply', 'admission procedure'] },
   // "Admission" alone supplies context; it must not swallow "which courses".
   { intent: 'admission_process', priority: 55, phrases: ['admission', 'admissions'] },

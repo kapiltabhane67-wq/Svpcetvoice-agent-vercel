@@ -7,7 +7,7 @@ export const MAX_QUESTION_LENGTH = 2000;
 export const BODY_LIMIT = '8kb';
 export const INTENTS = Object.freeze(['eligibility','fee','documents','intake','branch','programme',
   'entrance_exam','admission_process','admission_overview','date','deadline','scholarship','hostel','phd','pet',
-  'contact','application','callback','programme_code','duration','cutoff','placements','transport','facilities']);
+  'contact','application','callback','programme_code','duration','cutoff','placements','transport','facilities','college_overview']);
 const forbidden = new Set(['__proto__','prototype','constructor']);
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v)
   && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);

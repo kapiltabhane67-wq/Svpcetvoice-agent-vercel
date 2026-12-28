@@ -18,6 +18,12 @@ const overlap = (a,b) => { const sa=new Set(tokens(a)),sb=new Set(tokens(b));ret
 // Not an admissions fact database: these are topic-selection terms, never output facts.
 function focusFor(question,intent) {
   if(intent==='college_overview')return ['college','institution','program','programs','programme','programmes','branch','branches','undergraduate','postgraduate','btech','mba','mca','bca','bba','department','campus','autonomous','affiliated','university','accreditation','accredited','engineering','facility','facilities','student'];
+  if(intent==='facilities') {
+    const focus=['facility','facilities','campus','library','laboratory','laboratories','lab','labs','infrastructure','sports','gymnasium','medical','resources','periodicals','books','hostel','student','support'];
+    return /\b(?:library|laborator|\blabs?\b|sports?|hostel|medical|transport|cafeteria|canteen|gym|classroom|wifi|books|periodicals)\b/i.test(question)
+      ? [...new Set([...tokens(question).filter(t=>!stop.has(t)),...focus.filter(t=>new RegExp('\\b'+t+'\\b','i').test(question))])]
+      : focus;
+  }
   if(intent==='admission_process')return ['admission','admissions','apply','application','register','registration','procedure','cap','interview','verification'];
   if(intent==='placements')return ['placement','placements','recruiters','internships','recruitment'];
   if(intent==='transport')return ['transport','bus','buses','routes'];
@@ -69,6 +75,7 @@ function passages(chunk) {
 
 function suitable(text) {
   return text.length>=8 && text.length<=620 && !unsafe(text) && !identifiers(text)
+    && !/:\s*$/.test(text)
     && !/^(?:\([^)]{1,100}\)\s*)?(?:B\.?\s*(?:E|Tech)|M\.?\s*(?:E|Tech))\.?$/i.test(text)
     && !/[|�\u0000-\u0008]/u.test(text)
     && !/^(?:Engineering\s*\(|Remaining|Each section|This section|This presentation|These courses|Some new courses|The minimum marks\/grades|Following are|Please refer|Annexure|Information Brochure)/i.test(text)
@@ -123,7 +130,12 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
       if(!hits&&titleScore(e)===0)continue;
       // Numeric table fragments require typed extraction, not prose reconstruction.
       if(e.tableProvenance&&quantitative(text))continue;
-      const overviewRank=intent!=='college_overview'?0
+      const overviewRank=intent==='facilities'
+        ?/\b(?:library|books|periodicals|digital library|virtual labs?)\b/i.test(text)?0
+        :/\b(?:laborator(?:y|ies)|labs?|infrastructure|classrooms?)\b/i.test(text)?1
+        :/\b(?:sports?|gymnasium|medical|student support)\b/i.test(text)?2
+        :/\b(?:hostel|mess|wifi|security)\b/i.test(text)?3:4
+        :intent!=='college_overview'?0
         :/\b(?:established|full name|founded|management)\b/i.test(text)?0
         :/^B\.Tech\s*\(4 years\)/i.test(text)?1
         :/\b(?:campus|address|located|Nagpur|Wardha Road)\b/i.test(text)?2
@@ -139,23 +151,24 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
   // A college overview needs both the institutional profile and programmes.
   // Permit at most two retrieved source versions for that broad intent; every
   // resulting excerpt still carries its own source and page citation.
-  const programmeVersion=intent==='college_overview'
-    ? candidates.find(c=>c.chunk.sourceVersionId!==chosen
-      &&(/programmes offered|programs offered/i.test(c.chunk.heading||'')
-        ||/^B\.Tech\s*\(4 years\)/i.test(c.text)))?.chunk.sourceVersionId
+  const supportingVersion=['college_overview','facilities'].includes(intent)
+    ? candidates.find(c=>c.chunk.sourceVersionId!==chosen&&(
+      intent==='college_overview'
+        ? /programmes offered|programs offered/i.test(c.chunk.heading||'')||/^B\.Tech\s*\(4 years\)/i.test(c.text)
+        : /sports|gymnasium|medical|hostel|mess|security/i.test(`${c.chunk.heading||''} ${c.text}`)))?.chunk.sourceVersionId
     : null;
-  const allowedVersions=intent==='college_overview'
-    ? [...new Set([chosen,programmeVersion||candidates.find(c=>c.chunk.sourceVersionId!==chosen)?.chunk.sourceVersionId])]
+  const allowedVersions=['college_overview','facilities'].includes(intent)
+    ? [...new Set([chosen,supportingVersion||candidates.find(c=>c.chunk.sourceVersionId!==chosen)?.chunk.sourceVersionId])]
     : [chosen];
   for(let i=candidates.length-1;i>=0;i--)if(!allowedVersions.includes(candidates[i].chunk.sourceVersionId))candidates.splice(i,1);
   const selected=[],covered=new Set();let length=0;
-  while(candidates.length && selected.length<(intent==='college_overview'?5:4)) {
+  while(candidates.length && selected.length<(['college_overview','facilities'].includes(intent)?5:4)) {
     // Cover different explanatory subtopics before repeating the same point.
-    candidates.sort((a,b)=>(intent==='college_overview'?a.overviewRank-b.overviewRank:0)
+    candidates.sort((a,b)=>(['college_overview','facilities'].includes(intent)?a.overviewRank-b.overviewRank:0)
       ||b.terms.filter(t=>!covered.has(t)).length-a.terms.filter(t=>!covered.has(t)).length
       ||b.hits-a.hits||a.order-b.order||a.index-b.index);
     const c=candidates.shift();
-    if(length+c.text.length>1450 || selected.some(s=>overlap(s.text,c.text)>(intent==='college_overview' ? .70 : .86)))continue;
+    if(length+c.text.length>1450 || selected.some(s=>overlap(s.text,c.text)>(['college_overview','facilities'].includes(intent) ? .70 : .86)))continue;
     selected.push(c);length+=c.text.length;for(const term of c.terms)covered.add(term);
   }
   if(!selected.length)return {status:'low_confidence',narrative:null};

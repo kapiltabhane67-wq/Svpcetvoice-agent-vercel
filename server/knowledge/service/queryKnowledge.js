@@ -119,19 +119,22 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
         if(snapshot.embeddingModel!==config.embeddingModel||snapshot.embeddingDimension!==config.embeddingDimension)
           throw new Error('Embedding configuration mismatch');
         const ragEnv={...env,ACTIVE_ACADEMIC_YEAR:snapshot.academicYear};
-        const overviewQueries=plan.intent==='college_overview'?[ 
+        const expandedQueries=plan.intent==='college_overview'?[ 
           'SVPCET at a Glance accreditation status established management affiliation RTMNU campus address',
           'SVPCET B.Tech MBA MCA 2026-27 offered programmes branches undergraduate postgraduate'
+        ]:plan.intent==='facilities'&&!/\b(?:depth|diameter|temperature|exact dimensions?)\b/i.test(valid.question)?[
+          'SVPCET Central Library facilities books periodicals e-books e-journals library resources',
+          'SVPCET campus laboratories labs sports hostel gymnasium medical student support facilities'
         ]:null;
-        const ragOptions={query:overviewQueries?.[0]||valid.question,normalizedEntities:context,intent:plan.intent,
+        const ragOptions={query:expandedQueries?.[0]||valid.question,normalizedEntities:context,intent:plan.intent,
           academicYear:context.academicYear,accessClass:'public',env:ragEnv,limit:5,
           // Older indexed chunks have no transport/facilities topic label.
           // Search their text, retaining source/year/access constraints.
           filters:['transport','facilities','college_overview'].includes(plan.intent)?{topic:null}:{}};
         let rag=await timed('ragMs',async()=>{
           const first=await retriever(bounded,ragOptions);
-          if(!overviewQueries||first.status==='service_unavailable')return first;
-          const second=await retriever(bounded,{...ragOptions,query:overviewQueries[1]});
+          if(!expandedQueries||first.status==='service_unavailable')return first;
+          const second=await retriever(bounded,{...ragOptions,query:expandedQueries[1]});
           if(second.status==='service_unavailable')return second;
           // Reserve room for both the institutional profile and programme
           // evidence before the public response applies its output limit.

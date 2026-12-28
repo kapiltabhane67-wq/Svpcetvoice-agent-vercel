@@ -136,8 +136,13 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
   // A college overview needs both the institutional profile and programmes.
   // Permit at most two retrieved source versions for that broad intent; every
   // resulting excerpt still carries its own source and page citation.
+  const programmeVersion=intent==='college_overview'
+    ? candidates.find(c=>c.chunk.sourceVersionId!==chosen
+      &&(/programmes offered|programs offered/i.test(c.chunk.heading||'')
+        ||/^B\.Tech\s*\(4 years\)/i.test(c.text)))?.chunk.sourceVersionId
+    : null;
   const allowedVersions=intent==='college_overview'
-    ? [...new Set([chosen,...candidates.map(c=>c.chunk.sourceVersionId)])].slice(0,2)
+    ? [...new Set([chosen,programmeVersion||candidates.find(c=>c.chunk.sourceVersionId!==chosen)?.chunk.sourceVersionId])]
     : [chosen];
   for(let i=candidates.length-1;i>=0;i--)if(!allowedVersions.includes(candidates[i].chunk.sourceVersionId))candidates.splice(i,1);
   const selected=[],covered=new Set();let length=0;

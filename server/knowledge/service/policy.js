@@ -25,7 +25,7 @@ export function planKnowledgeRoute(question,normalization) {
   const bvocDocumentQuery=c.program==='bvoc'&&intent==='documents';
   const bvocStatus=c.program==='bvoc'&&!numeric&&
     ['admission_process','admission_overview','eligibility','intake','programme'].includes(intent)&&
-    /\b(admission|admissions|accepting|apply|intake|available|discontinued|stopped|offered|programme|program)\b/.test(text);
+    /\b(admission|admissions|eligibility|eligible|accepting|apply|intake|available|discontinued|stopped|offered|programme|program)\b/.test(text);
   if(bvocDocumentQuery)route='rag';
   else if(bvocStatus) { intent='admission_process'; route='rag'; }
   if(independentTopic && intent!=='contact') {

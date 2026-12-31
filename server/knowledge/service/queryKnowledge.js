@@ -103,6 +103,10 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
       result.facts=structured.selected.map(publicFact);
       result.evidence=[...new Map(structured.selected.flatMap(f=>f.evidence).map(e=>[e.evidenceId,publicFactEvidence(e)])).values()];
       result.warnings=structured.warnings;
+      // Missing typed checklists must still consult the indexed programme sources.
+      // Existing structured disagreements retain their conflict handling below.
+      const documentFallback=plan.intent==='documents'&&plan.route==='structured'&&raw.length===0;
+      if(documentFallback){plan.route='rag';result.route='rag';}
       if(registered.length||structured.conflicts.length) {
         result.conflicts=[...structured.conflicts,...registered.map(c=>({conflictId:c.conflict_id,topic:c.topic_key,
           title:c.title,description:c.description,state:'conflict',registryState:c.resolution_status,evidence:c.evidence}))];
@@ -128,12 +132,14 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
         ]:null;
         const ragOptions={query:plan.bvocDocumentQuery
             ?'B.Voc final new-admission intake was 2025; no new B.Voc admissions after 2025; discontinued from 2026 onward'
-            :expandedQueries?.[0]||valid.question,
+            :documentFallback?`${context.program} admission documents required checklist`:
+              expandedQueries?.[0]||valid.question,
           normalizedEntities:context,intent:plan.intent,
           academicYear:context.academicYear,accessClass:'public',env:ragEnv,limit:5,
           // Older indexed chunks have no transport/facilities topic label.
           // Search their text, retaining source/year/access constraints.
           filters:plan.bvocDocumentQuery?{sourceIds:['svpcet-user-bvoc-programme-status'],topic:null}:
+            documentFallback?{topic:null,documentChecklist:true}:
             ['transport','facilities','college_overview'].includes(plan.intent)?{topic:null}:{}};
         let rag=await timed('ragMs',async()=>{
           const first=await retriever(bounded,ragOptions);
@@ -147,6 +153,16 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
           return {...first,evidence,candidatesConsidered:(first.candidatesConsidered||0)+(second.candidatesConsidered||0),
             warnings:[...(first.warnings||[]),...(second.warnings||[])]};
         });
+        if(documentFallback&&rag.evidence?.length){
+          const aliases={mtech:/m\.?\s*tech|master.*technology/i,mba:/\bmba\b|business administration/i,
+            mca:/\bmca\b|computer applications/i,bca:/\bbca\b|bachelor of computer applications/i,phd:/ph\.?\s*d/i};
+          rag={...rag,evidence:rag.evidence.filter(e=>{
+            const programmeScoped=e.programmes?.length===1&&e.programmes[0]===context.program;
+            const explicitHeading=aliases[context.program]?.test(e.heading||'');
+            return (programmeScoped||explicitHeading)&&/documents? (?:required|enclosed)|required documents|documents\s*:/i.test(`${e.heading||''} ${e.text}`);
+          })};
+          if(!rag.evidence.length)rag.status='not_found';
+        }
         // Stage 7 can offer lexical-only diagnostics; Stage 8 explicitly reports
         // a failed required RAG dependency rather than silently claiming full retrieval.
         // Semantic embeddings improve recall, but exact and lexical retrieval
@@ -157,7 +173,7 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
           result.status='service_unavailable';result.warnings.push({code:'REQUIRED_RETRIEVAL_UNAVAILABLE'});
         } else {
           result.warnings.push(...(rag.warnings||[]));
-          if(rag.status==='not_found'&&context.academicYear===snapshot.academicYear) {
+          if(rag.status==='not_found'&&!documentFallback&&context.academicYear===snapshot.academicYear) {
             for(const year of await repo.historicalYears()) {
               if(year>=context.academicYear)continue;
               const older=await retriever(bounded,{...ragOptions,academicYear:year,filters:{...ragOptions.filters,historical:true,classification:'historical'}});

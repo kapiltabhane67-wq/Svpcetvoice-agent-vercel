@@ -21,6 +21,7 @@ const overlap = (a,b) => { const sa=new Set(tokens(a)),sb=new Set(tokens(b));ret
 
 // Not an admissions fact database: these are topic-selection terms, never output facts.
 function focusFor(question,intent) {
+  if(intent==='documents')return ['document','documents','certificate','certificates','marksheet','marksheets','mark','sheets','noc','score','card'];
   if(intent==='college_overview')return ['college','institution','program','programs','programme','programmes','branch','branches','undergraduate','postgraduate','btech','mba','mca','bca','bba','department','campus','autonomous','affiliated','university','accreditation','accredited','engineering','facility','facilities','student'];
   if(intent==='facilities') {
     const focus=['facility','facilities','campus','library','laboratory','laboratories','lab','labs','infrastructure','sports','gymnasium','medical','resources','periodicals','books','hostel','student','support'];
@@ -40,8 +41,10 @@ function focusFor(question,intent) {
   return tokens(question).filter(t=>!stop.has(t));
 }
 
-function passages(chunk) {
+function passages(chunk,intent) {
   const raw=chunk.text;
+  // A checklist is one complete passage: keep all items and their conditions.
+  if(intent==='documents'&&/documents? (?:required|enclosed)|required documents|documents\s*:/i.test(`${chunk.heading||''} ${raw}`))return [clean(raw)];
   const lines=raw.split(/\r?\n/).map(clean).filter(Boolean);
   let parts=[];
   if (/^\s*-\s+/m.test(raw)) {
@@ -119,8 +122,8 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
     // Stay with the directly relevant retrieved source; do not mix a generic
     // regulation into a programme-specific notice merely to lengthen the answer.
     const source=clean(e.text);
-    for(const [index,text] of passages(e).entries()) {
-      if(!suitable(text)||hybrid&&quantitative(text))continue;
+    for(const [index,text] of passages(e,intent).entries()) {
+      if(!(intent==='documents'?text.length<=2400&&!unsafe(text)&&!identifiers(text)&&!/[|�]/u.test(text):suitable(text))||hybrid&&quantitative(text))continue;
       if(/\b(?:coming soon|under construction|click here|to be announced|details (?:later|soon)|contact .* for details)\b/i.test(text))continue;
       if(/\ball the latest facilities\b|\bneeds of the students\b/i.test(text))continue;
       if(/\b(?:on|before|after)\s+\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\b/i.test(text))continue;
@@ -175,7 +178,7 @@ export function composeNarrative({question,status,evidence,hybrid=false,academic
       ||b.terms.filter(t=>!covered.has(t)).length-a.terms.filter(t=>!covered.has(t)).length
       ||b.hits-a.hits||a.order-b.order||a.index-b.index);
     const c=candidates.shift();
-    if(length+c.text.length>1450 || selected.some(s=>overlap(s.text,c.text)>(['college_overview','facilities'].includes(intent) ? .70 : .86)))continue;
+    if(length+c.text.length>(intent==='documents'?5000:1450) || selected.some(s=>overlap(s.text,c.text)>(['college_overview','facilities'].includes(intent) ? .70 : .86)))continue;
     selected.push(c);length+=c.text.length;for(const term of c.terms)covered.add(term);
   }
   if(!selected.length)return {status:'low_confidence',narrative:null};

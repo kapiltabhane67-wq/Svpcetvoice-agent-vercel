@@ -50,7 +50,7 @@ export function canonicalFromFacts(facts,{intent,question,answerScope},context,s
   const years=[...new Set(spoken.map(f=>f.academic_year))].join(', ');
   const scope=[context.program?.toUpperCase(),context.admissionRoute&&label(context.admissionRoute),
     intent==='fee'&&context.category?.toUpperCase(),intent==='fee'&&context.gender].filter(Boolean).join(', ');
-  const shown=courseListing||assessment?items:items.slice(0,6);
+  const shown=courseListing||assessment||intent==='documents'?items:items.slice(0,6);
   const body=[...new Set(shown.map(i=>i.text))].join('; ');
   const suffix=courseListing&&answerScope?.requestedAdmissionRoute==='direct_second_year'?
     ' These are listed college courses; Direct Second Year availability and eligibility need separate confirmation.':

@@ -19,6 +19,17 @@ const ragChunk=(overrides={})=>({chunkId:'pet_chunk',sourceId:'pet_pattern',sour
   sourceTitle:'PET Pattern',sourceUrl:'https://www.stvincentngp.edu.in/pet.pdf',page:1,
   text:'The PET examination has research methodology and subject-specific sections.',
   academicYear:'2026-27',classification:'current',sourceTextUntrusted:true,conflicts:[],provenance:[],...overrides});
+
+test('missing typed checklist retrieves only programme-specific document evidence and keeps every item',async()=>{
+  const checklist='M.Tech documents required: SSC mark sheet; HSC mark sheet; graduation mark sheets; transfer certificate; nationality proof; domicile certificate where applicable; migration certificate for other universities; GATE score card; sponsored experience certificate; category certificates where applicable.';
+  const {service}=setup({rag:{status:'ok',evidence:[
+    ragChunk({chunkId:'wrong',programmes:['btech'],heading:'B.Tech documents required',text:'B.Tech documents required: Diploma certificate.'}),
+    ragChunk({chunkId:'right',programmes:['mtech'],heading:'M.Tech documents required',text:checklist})]}});
+  const r=await service({question:'MTech ke documents chahiye'});
+  assert.equal(r.status,'ok');assert.deepEqual(r.evidence.map(e=>e.chunkId),['right']);
+  assert.match(r.narrativeAnswer.text,/category certificates where applicable/);
+  assert.doesNotMatch(r.narrativeAnswer.text,/Diploma certificate/);
+});
 function setup({facts=[],rag={status:'ok',evidence:[ragChunk()]},conflicts=[],generation=snapshot, ...options}={}) {
   const calls={facts:0,rag:0};
   const repository={snapshot:async()=>generation,facts:async()=>{calls.facts++;return facts;},

@@ -21,6 +21,10 @@ function buildFilterClause({ academicYear, normalizedEntities = {}, filters = {}
   const route = filters.admissionRoute || filters.route || normalizedEntities.admissionRoute;
   const topic = filters.topic;
   if (programme) add('(cardinality(rc.programme_ids)=0 OR ? = ANY(rc.programme_ids))', programme);
+  if(filters.documentChecklist&&programme){
+    add('? = ANY(rc.programme_ids)',programme);
+    clauses.push("rc.normalized_text ~* '(documents? (required|enclosed)|required documents|documents[[:space:]]*:)' ");
+  }
   if (branch) add('(cardinality(rc.branch_ids)=0 OR ? = ANY(rc.branch_ids))', canonicalBranch(branch));
   if (route) add('(cardinality(rc.route_ids)=0 OR ? = ANY(rc.route_ids))', route);
   if (topic) add('(cardinality(rc.topic_keys)=0 OR ? = ANY(rc.topic_keys))', topic);

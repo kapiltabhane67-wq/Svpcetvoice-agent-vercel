@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { getKnowledgeConfig } from '../../config/knowledge.js';
 import { chunkExtractedSource, deduplicateChunks, RAG_CHUNKING_PIPELINE_VERSION, RAG_PREPROCESSING_VERSION } from './chunker.js';
 import { generateLocalEmbedding, toPgVector } from './embeddingClient.js';
+import {consolidateProvidedSources,PROVIDED_SOURCE_IDS} from './consolidateProvidedSources.js';
 
 const rows = (result) => Array.isArray(result) ? result : (result?.rows || []);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -106,7 +107,7 @@ async function persistChunk(database, runId, chunk, config) {
       heading_hierarchy=EXCLUDED.heading_hierarchy,section_label=EXCLUDED.section_label,
       topic_keys=EXCLUDED.topic_keys,programme_ids=EXCLUDED.programme_ids,branch_ids=EXCLUDED.branch_ids,
       route_ids=EXCLUDED.route_ids,applies_to=EXCLUDED.applies_to,chunk_text=EXCLUDED.chunk_text,
-      normalized_text=EXCLUDED.normalized_text,exact_tokens=EXCLUDED.exact_tokens,metadata=EXCLUDED.metadata`,
+      normalized_text=EXCLUDED.normalized_text,exact_tokens=EXCLUDED.exact_tokens,metadata=knowledge.rag_chunks.metadata||EXCLUDED.metadata`,
   [chunk.chunkId, runId, chunk.sourceId, chunk.sourceVersionId, chunk.extractedDocumentId,
     chunk.pageStart, chunk.pageEnd, JSON.stringify(chunk.headingHierarchy), chunk.sectionLabel,
     chunk.topicKeys, chunk.programmeIds, chunk.branchIds, chunk.routeIds, JSON.stringify(chunk.appliesTo),
@@ -168,8 +169,12 @@ export async function indexRagCorpus(database, {
           excluded:true,warnings:[{reason:'no_searchable_body_after_boilerplate_removal'}]});
         onProgress(sourceResults.at(-1)); continue;
       }
-      const active = rows(await database.query(`SELECT chunk_id FROM knowledge.rag_chunks
-        WHERE source_id=$1 AND is_active AND embedding_status='ready' AND embedding_version=$2`,
+      const active = rows(await database.query(`SELECT chunk_id FROM knowledge.rag_chunks copy
+        WHERE source_id=$1 AND (is_active OR (metadata->>'consolidationMethod'='exact-heading-contained-v1'
+          AND EXISTS(SELECT 1 FROM knowledge.rag_chunks canonical WHERE canonical.chunk_id=copy.metadata->>'consolidated_into_chunk_id'
+            AND canonical.content_hash_sha256=copy.metadata->>'consolidated_into_content_hash'
+            AND canonical.is_active AND canonical.public_retrieval)))
+          AND embedding_status='ready' AND embedding_version=$2`,
       [source.source_id,`${config.embeddingModel}:${config.embeddingDimension}:${RAG_PREPROCESSING_VERSION}`]));
       const activeIds = new Set(active.map((row)=>row.chunk_id));
       if (chunks.length && !extracted.warnings.length && activeIds.size===chunks.length && chunks.every((chunk)=>activeIds.has(chunk.chunkId))) {
@@ -212,6 +217,7 @@ export async function indexRagCorpus(database, {
       let activated = 0;
       if (chunks.length && !sourceFailed && !extracted.warnings.length) {
         activated = Number(rows(await database.query('SELECT knowledge.activate_rag_source_index($1,$2) AS count', [runId, source.source_id]))[0]?.count || 0);
+        if(PROVIDED_SOURCE_IDS.includes(source.source_id))await consolidateProvidedSources(database);
       }
       sourceResults.push({ sourceId: source.source_id, pages: pages.length, chunks: chunks.length, activated,
         failures: sourceFailed, warnings:extracted.warnings });

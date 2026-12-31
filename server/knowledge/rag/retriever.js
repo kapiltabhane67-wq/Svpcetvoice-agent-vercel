@@ -28,7 +28,18 @@ function buildFilterClause({ academicYear, normalizedEntities = {}, filters = {}
   if (branch) add('(cardinality(rc.branch_ids)=0 OR ? = ANY(rc.branch_ids))', canonicalBranch(branch));
   if (route) add('(cardinality(rc.route_ids)=0 OR ? = ANY(rc.route_ids))', route);
   if (topic) add('(cardinality(rc.topic_keys)=0 OR ? = ANY(rc.topic_keys))', topic);
-  if (filters.sourceIds?.length) add('rc.source_id=ANY(?::text[])', filters.sourceIds);
+  if (filters.sourceIds?.length) {
+    params.push(filters.sourceIds);const ref=`$${params.length}`;
+    clauses.push(`(rc.source_id=ANY(${ref}::text[]) OR EXISTS(
+      SELECT 1 FROM knowledge.rag_chunks alias
+      JOIN knowledge.sources als ON als.source_id=alias.source_id
+      JOIN knowledge.extracted_documents ald ON ald.extracted_document_id=alias.extracted_document_id
+      WHERE alias.source_id=ANY(${ref}::text[]) AND alias.metadata->>'consolidationMethod'='exact-heading-contained-v1'
+        AND alias.metadata->>'consolidated_into_chunk_id'=rc.chunk_id
+        AND alias.metadata->>'consolidated_into_content_hash'=rc.content_hash_sha256
+        AND als.active AND als.public_retrieval AND als.access_class='public'
+        AND ald.is_active AND ald.access_class='public' AND ald.extraction_status='succeeded'))`);
+  }
   if (filters.classification) add('rc.classification=?', filters.classification);
   return { sql: clauses.join(' AND '), params };
 }
@@ -107,8 +118,10 @@ async function decorateEvidence(database, candidates, intent, academicYear, quer
           AND (sar.route_id IS NULL OR sar.route_id=$7)
           AND (sar.effective_from IS NULL OR sar.effective_from<=CURRENT_DATE)
           AND (sar.effective_to IS NULL OR sar.effective_to>=CURRENT_DATE)),999) AS authority_priority,
-      COALESCE((SELECT JSONB_AGG(JSONB_BUILD_OBJECT('content_hash_sha256',pc.content_hash_sha256,
+      COALESCE((SELECT JSONB_AGG(JSONB_BUILD_OBJECT('content_hash_sha256',pc.content_hash_sha256,'canonical_chunk_id',rc.chunk_id,
         'chunk_id',pc.chunk_id,'source_id',pc.source_id,'source_version_id',pc.source_version_id,
+        'provenance_scope',CASE WHEN pc.is_active THEN 'full_chunk' ELSE 'contained_passage' END,
+        'supporting_excerpt',CASE WHEN pc.is_active THEN NULL ELSE pc.chunk_text END,
         'extracted_document_id',pc.extracted_document_id,'page_start',pc.page_start,'page_end',pc.page_end,
         'applies_to',pc.applies_to,'discovery_relationships',pp.discovery_relationships,
         'source_title',ps.title,'original_url',pv.original_url,'final_url',pv.final_url))
@@ -116,7 +129,10 @@ async function decorateEvidence(database, candidates, intent, academicYear, quer
         JOIN knowledge.sources ps ON ps.source_id=pc.source_id
         JOIN knowledge.source_versions pv ON pv.version_id=pc.source_version_id
         JOIN knowledge.extracted_documents pd ON pd.extracted_document_id=pc.extracted_document_id
-        WHERE pc.content_hash_sha256=rc.content_hash_sha256 AND pc.is_active AND pc.public_retrieval
+        WHERE ((pc.content_hash_sha256=rc.content_hash_sha256 AND pc.is_active AND pc.public_retrieval)
+          OR (pc.metadata->>'consolidationMethod'='exact-heading-contained-v1'
+            AND pc.metadata->>'consolidated_into_chunk_id'=rc.chunk_id
+            AND pc.metadata->>'consolidated_into_content_hash'=rc.content_hash_sha256 AND pd.is_active))
           AND ps.active AND ps.access_class='public' AND ps.public_retrieval
           AND pd.access_class='public' AND pd.extraction_status='succeeded'),'[]'::jsonb) AS all_provenance,
       COALESCE((SELECT JSONB_AGG(DISTINCT JSONB_BUILD_OBJECT('conflictId',sc.conflict_id,'title',sc.title,
@@ -253,7 +269,7 @@ async function retrieve(database, {
       routes: candidate.route_ids,
       conflicts: candidate.conflicts || [],
       sourceConflicts: candidate.sourceConflicts || [],
-      provenance:provenance.filter(p=>candidate.mergedHashes.includes(p.content_hash_sha256)),
+      provenance:provenance.filter(p=>candidate.mergedHashes.includes(p.content_hash_sha256)||p.canonical_chunk_id===candidate.chunk_id),
       tableProvenance:candidate.table_provenance,
       sourceTextUntrusted:true,
       criticalValuesRequireStructuredFacts:true,

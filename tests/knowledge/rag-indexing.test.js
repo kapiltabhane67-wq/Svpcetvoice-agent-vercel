@@ -6,8 +6,20 @@ import { generateGeminiEmbedding } from '../../server/knowledge/rag/embeddingCli
 import { distinctTop, relevantConflicts, retrieveEvidence, rankCandidates } from '../../server/knowledge/rag/retriever.js';
 import { reviewedBlankPages } from '../../server/knowledge/ingestion/blankPageReviews.js';
 import { indexRagCorpus } from '../../server/knowledge/rag/indexer.js';
+import {consolidationTarget,comparablePassage} from '../../server/knowledge/rag/consolidateProvidedSources.js';
 
 const migrationUrl = new URL('../../server/db/migrations/knowledge/010_rag_indexing.sql', import.meta.url);
+
+test('copy consolidation keeps numbers, conditions and programme context intact',()=>{
+ const copy={source_id:'source-pdf',chunk_text:'- Fee is 50.0 per year, only for sponsored candidates.',section_label:'MBA Fees',programme_ids:['mba'],academic_year:'2026-27',classification:'current'};
+ const candidate={...copy,source_id:'source-md',chunk_id:'canonical',chunk_text:'- Registration is separate.\n- Fee is 50.0 per year, only for sponsored candidates.'};
+ assert.equal(consolidationTarget(copy,[candidate])?.chunk_id,'canonical');
+ for(const text of ['Fee is 5.0 per year, only for sponsored candidates.','Fee is 50.0 per year.','Fee is -50.0 per year, only for sponsored candidates.'])
+  assert.equal(consolidationTarget(copy,[{...candidate,chunk_text:text}]),null);
+ assert.equal(consolidationTarget(copy,[{...candidate,section_label:'MCA Fees',programme_ids:['mca']}]),null);
+ assert.equal(consolidationTarget(copy,[{...candidate,academic_year:'2025-26'}]),null);
+ assert.equal(comparablePassage('50.0 per year'),'50.0 per year');
+});
 
 test('section programme scope excludes exam aliases and prior qualifications',()=>{
  const chunks=chunkExtractedSource({source_id:'provided',version_id:'v',extracted_document_id:'d',title:'Verified Knowledge Base'},[

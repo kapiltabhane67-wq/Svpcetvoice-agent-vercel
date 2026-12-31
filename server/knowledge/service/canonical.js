@@ -95,5 +95,6 @@ export function publicRagEvidence(e) {
     classification:e.classification,accessClass:'public',text:e.text.slice(0,1800),scores:e.scores,
     tableProvenance:e.tableProvenance,sourceTextUntrusted:true,criticalValuesRequireStructuredFacts:true,
     provenance:(e.provenance||[]).map(p=>({sourceId:p.source_id,sourceVersionId:p.source_version_id,
-      sourceTitle:p.source_title,sourceUrl:p.final_url,page:p.page_start,pageEnd:p.page_end,appliesTo:p.applies_to}))};
+      sourceTitle:p.source_title,sourceUrl:p.final_url,page:p.page_start,pageEnd:p.page_end,appliesTo:p.applies_to,
+      scope:p.provenance_scope||'full_chunk',supportingExcerpt:p.supporting_excerpt?.slice(0,1800)||null}))};
 }

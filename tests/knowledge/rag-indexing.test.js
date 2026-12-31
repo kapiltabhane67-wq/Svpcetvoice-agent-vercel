@@ -9,6 +9,17 @@ import { indexRagCorpus } from '../../server/knowledge/rag/indexer.js';
 
 const migrationUrl = new URL('../../server/db/migrations/knowledge/010_rag_indexing.sql', import.meta.url);
 
+test('section programme scope excludes exam aliases and prior qualifications',()=>{
+ const chunks=chunkExtractedSource({source_id:'provided',version_id:'v',extracted_document_id:'d',title:'Verified Knowledge Base'},[
+  {page_number:1,extracted_page_id:'p',blocks:[
+   {type:'heading',text:'BBA — Admission Documents'},
+   {type:'p',text:'Entrance score card: MAH-BCA/BBA/BMS/BBM CET, where applicable.'},
+   {type:'heading',text:'MCA — Eligibility'},
+   {type:'p',text:'Graduates of B.Tech, BBA, BCA or B.Voc may meet the published qualification criteria.'}
+  ]}]);
+ assert.deepEqual(chunks[0].programmeIds,['bba']);assert.deepEqual(chunks[1].programmeIds,['mca']);
+});
+
 test('Stage 7 schema combines lexical, exact-token and pgvector indexing with public guards', async () => {
   const sql = await fs.readFile(migrationUrl, 'utf8');
   assert.match(sql, /lexical_document TSVECTOR/);

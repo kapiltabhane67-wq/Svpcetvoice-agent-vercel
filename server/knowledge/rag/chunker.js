@@ -32,10 +32,13 @@ function matchingEntities(text, definitions, allowShort = false) {
     other.alias.length > match.alias.length && containsTokenPhrase(tokenize(other.alias), tokenize(match.alias))))
     .map((match) => match.canonical))];
 }
-export function metadataFor(text, source) {
+export function metadataFor(text, source, headingHierarchy = []) {
   const context = `${source.title || ''}\n${text}`;
   const tokens = tokenize(context);
-  const programmeIds = matchingEntities(context, PROGRAMMES, true);
+  const headingProgrammes=[...headingHierarchy].reverse().map(h=>matchingEntities(h.text,PROGRAMMES,true)).find(ids=>ids.length);
+  // A mention in an entrance-exam name or a prior qualification does not change
+  // the programme that this section describes.
+  const programmeIds = headingProgrammes || matchingEntities(context, PROGRAMMES, true);
   if (containsTokenPhrase(tokens, ['pet']) && !programmeIds.includes('phd')) programmeIds.push('phd');
   return {
     topicKeys: Object.entries(TOPICS).filter(([, terms]) => terms.some((term) => containsTokenPhrase(tokens, tokenize(term)))).map(([topic]) => topic),
@@ -94,7 +97,7 @@ export function chunkExtractedSource(source, pages) {
           contentHash, RAG_CHUNKING_PIPELINE_VERSION].join('|')).slice(0, 32)}`,
         sourceId: source.source_id, sourceVersionId: source.version_id, extractedDocumentId: source.extracted_document_id,
         extractedPageId: page.extracted_page_id, pageStart: page.page_number, pageEnd: page.page_number,
-        headingHierarchy: hierarchy.map((h) => ({ ...h })), sectionLabel: section, ...metadataFor(embeddingText, source),
+        headingHierarchy: hierarchy.map((h) => ({ ...h })), sectionLabel: section, ...metadataFor(embeddingText, source, hierarchy),
         appliesTo: source.applicability || [], academicYear: source.academic_year, classification: source.classification,
         chunkKind: kind, chunkText: text, embeddingText, normalizedText: embeddingText.toLowerCase(), contentHash,
         tableProvenance, metadata: { sourceTextUntrusted: true, ordinal: ordinal++, noNumericTableReconstruction: true }

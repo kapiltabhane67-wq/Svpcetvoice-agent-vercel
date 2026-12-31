@@ -88,7 +88,8 @@ function missingForIntent(intent, context, ambiguityDimensions) {
       require('program');
       if (context.program === 'btech') require('admissionRoute');
       if (new Set(['btech', 'bba', 'bca', 'mba', 'mca']).has(context.program)) require('category');
-      if (new Set(['obc', 'ebc']).has(context.category)) require('gender');
+      if (new Set(['btech','bba','bca','mba','mca']).has(context.program)
+          && new Set(['obc', 'ebc']).has(context.category)) require('gender');
       break;
     case 'documents':
     case 'entrance_exam':

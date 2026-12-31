@@ -37,10 +37,15 @@ export function canonicalFromFacts(facts,{intent,question,answerScope},context,s
   let spoken=facts;
   const assessment=intent==='eligibility'?qualificationAssessment(facts,context):null;
   if(assessment?.referenceQualifications.length)spoken=facts.filter(f=>assessment.generatedFromAssertionIds.includes(f.fact_id));
-  if(intent==='fee') {
+  if(intent==='fee'&&context.program!=='phd') {
     const field=/\btuition\b/.test(question)?'tuition_fee':/\bdevelopment\b/.test(question)?'development_fee':
       /\b(caution|deposit)\b/.test(question)?'caution_money':/\b(total|payable|pay)\b/.test(question)?
         (context.board==='maharashtra_state_board'?'total_amount_msb':context.board?'total_amount_omb':null):'full_fee';
+    if(field)spoken=facts.filter(f=>f.field_key===field);
+  }
+  if(intent==='fee'&&context.program==='phd'){
+    const field=/registration/.test(question)?'registration_fee':/late|delay/.test(question)?'late_fee_per_day':
+      /instal[l]?ment/.test(question)?'instalment':/annual|yearly|per year/.test(question)?'annual_fee':null;
     if(field)spoken=facts.filter(f=>f.field_key===field);
   }
   const courseListing=['programme','branch'].includes(intent);
@@ -51,20 +56,21 @@ export function canonicalFromFacts(facts,{intent,question,answerScope},context,s
   const scope=[context.program?.toUpperCase(),context.admissionRoute&&label(context.admissionRoute),
     intent==='fee'&&context.category?.toUpperCase(),intent==='fee'&&context.gender].filter(Boolean).join(', ');
   const shown=courseListing||assessment||intent==='documents'?items:items.slice(0,6);
-  const body=[...new Set(shown.map(i=>i.text))].join('; ');
+  const body=intent==='fee'&&context.program==='phd'&&spoken[0]?.row_conditions?.published_terms
+    ?spoken[0].row_conditions.published_terms:[...new Set(shown.map(i=>i.text))].join('; ');
   const suffix=courseListing&&answerScope?.requestedAdmissionRoute==='direct_second_year'?
     ' These are listed college courses; Direct Second Year availability and eligibility need separate confirmation.':
     intent==='fee'||facts.some(f=>f.fact_type==='hostel_fee')?
-    `${intent==='fee'?' The published full fee is not the total payable; additional charges and board-specific totals are listed separately.':''} Reconfirm current charges and payment/bank details with Admissions or Accounts before paying.`:
+    `${intent==='fee'&&context.program!=='phd'?' The published full fee is not the total payable; additional charges and board-specific totals are listed separately.':''} Reconfirm current charges and payment/bank details with Admissions or Accounts before paying.`:
     ['eligibility','admission_overview'].includes(intent)?' These are published eligibility reference criteria, not a complete personal eligibility decision or the full admission procedure.':
     intent==='deadline'||intent==='date'?' This is the published schedule; verify any subsequent changes with Admissions.':'';
-  const explained=assessment?.referenceQualifications.length?assessment.text:(assessment?assessment.text+' ':'')+body+'.';
+  const explained=assessment?.referenceQualifications.length?assessment.text:(assessment?assessment.text+' ':'')+body.replace(/[.]+$/,'')+'.';
   return {text:`${status==='historical_only'?'Historical/reference information — ':''}${years}${scope?` (${scope})`:''}: ${explained}${items.length>shown.length?' More details are available if you would like them.':''}${suffix}`,
     qualificationAssessment:assessment,
     generatedFromAssertionIds:shown.map(i=>i.assertionId),
     // The exact same formatted fragments build speech and validation. No raw-value
     // reconstruction in the voice gate (especially currency, selected fees and dates).
-    validationExpectations:shown.map(i=>({assertionId:i.assertionId,formattedText:i.text})),
+    validationExpectations:shown.map(i=>({assertionId:i.assertionId,formattedText:intent==='fee'&&context.program==='phd'&&spoken[0]?.row_conditions?.published_terms?body:i.text})),
     templateVersion:'typed-templates-v4'};
 }
 

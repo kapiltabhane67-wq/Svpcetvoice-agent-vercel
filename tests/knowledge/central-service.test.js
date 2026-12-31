@@ -7,6 +7,7 @@ import {validateKnowledgeRequest} from '../../server/knowledge/service/validatio
 import {createKnowledgeTraceStore} from '../../server/knowledge/service/trace.js';
 import {RESULT_STATES} from '../../server/knowledge/service/policy.js';
 import {knowledgeForConversation} from '../../client/src/voice/browserKnowledge.js';
+import {phdPublishedFeeTerms,providedSourceSpecs} from '../../server/knowledge/facts/providedSourceSpecs.js';
 
 const snapshot={generation:'test-generation',academicYear:'2026-27',embeddingModel:'gemini-embedding-2',embeddingDimension:768};
 const evidence=(id='s1',priority=10)=>({evidenceId:`ev_${id}`,sourceId:id,sourceVersionId:`${id}_v1`,sourceUrl:'https://www.stvincentngp.edu.in/admissions',sourceTitle:'Official source',page:1,
@@ -46,6 +47,18 @@ test('B.Voc eligibility and availability use the programme-status source',async(
     assert.deepEqual(options.filters.sourceIds,['svpcet-user-bvoc-programme-status']);
     assert.match(options.query,/2025/);
   }
+});
+
+test('provided PhD fees retain original payment conditions and never invent a full-fee total',async()=>{
+  const facts=providedSourceSpecs.map((s,i)=>fact({fact_id:'provided-'+i,programme_id:'phd',programme_name:'Doctor of Philosophy',route_id:'research',category_id:'all_categories',gender_scope:'all',field_key:s.fieldKey,
+    typed_value:{component_code:s.typed.componentCode,amount:s.typed.amount,currency_code:'INR'},row_conditions:{published_terms:phdPublishedFeeTerms}}));
+  const {service,calls}=setup({facts});
+  const r=await service({question:'PhD ki fees kya hai',conversationContext:{program:'mba',category:'obc',lastIntent:'fee'}});
+  assert.equal(r.status,'ok');assert.equal(r.updatedContext.program,'phd');assert.equal(calls.rag,0);
+  assert.match(r.canonicalAnswer,/5,000/);assert.match(r.canonicalAnswer,/50,000/);assert.match(r.canonicalAnswer,/25,000/);
+  assert.match(r.canonicalAnswer,/second year onward/);assert.match(r.canonicalAnswer,/50 per day may apply/);
+  assert.doesNotMatch(r.canonicalAnswer,/55,000|total payable.*55/);
+  assert.ok(r.answerGeneration.validationExpectations.every(e=>r.canonicalAnswer.includes(e.formattedText)));
 });
 
 test('central contract contains exactly eight approved semantic states',()=>assert.deepEqual(RESULT_STATES,

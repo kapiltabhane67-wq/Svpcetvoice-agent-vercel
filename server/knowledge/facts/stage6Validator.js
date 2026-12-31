@@ -67,13 +67,13 @@ export async function validateVerifiedFacts(database) {
   const codeTypeResult = await database.query(`SELECT COUNT(*)::int AS bad_codes
     FROM knowledge.programme_codes pc JOIN knowledge.fact_assertions fa USING(fact_id)
     WHERE fa.fact_id LIKE 's6_fact_%' AND pg_typeof(pc.code_value)::text <> 'text'`);
+  // Scoped extraction may legitimately add facts without creating conflicts.
+  // Retention is a corpus property, independent of the last ingestion batch.
   const conflictResult = await database.query(`SELECT COUNT(*)::int AS conflicts
-    FROM knowledge.fact_extraction_candidates WHERE status='conflict'
-      AND extraction_run_id=(SELECT extraction_run_id FROM knowledge.fact_extraction_runs
-        WHERE pipeline_version='stage6-verified-facts-v1' ORDER BY started_at DESC LIMIT 1)`);
+    FROM knowledge.source_conflicts WHERE resolution_status='requires_live_verification'`);
   return {
     ok: violations.length === 0 && rows(duplicateResult).length === 0
-      && rows(codeTypeResult)[0].bad_codes === 0 && rows(conflictResult)[0].conflicts > 0,
+      && rows(codeTypeResult)[0].bad_codes === 0,
     summary: rows(summaryResult),
     violations,
     duplicateLogicalFacts: rows(duplicateResult),

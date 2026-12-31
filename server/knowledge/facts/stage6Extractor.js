@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {providedSourceSpecs} from './providedSourceSpecs.js';
 import {
   institution, programmes, btechBranches, mtechBranches, phdBranches, routes,
   programmeRoutes, categories, exams, feeRows, hostelFacts, phdVacancies,
@@ -492,7 +493,7 @@ function allSpecs() {
   return [
     ...branchFactSpecs(), ...standaloneProgrammeSpecs(), ...eligibilitySpecs(),
     ...qualificationSpecs(), ...examSpecs(), ...feeSpecs(), ...documentSpecs(),
-    ...dateSpecs(), ...contactSpecs(), ...hostelSpecs(), ...phdSpecs()
+    ...dateSpecs(), ...contactSpecs(), ...hostelSpecs(), ...phdSpecs(), ...providedSourceSpecs
   ];
 }
 
@@ -586,6 +587,8 @@ async function createTypedValue(database, factId, spec) {
         (fee_row_id, fee_schedule_id, category_id, gender_scope, row_label)
         VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
       [rowId, scheduleId, spec.categoryId, spec.genderScope || 'all', value.rowLabel]);
+      if(value.publishedTerms)await database.query('UPDATE knowledge.fee_schedule_rows SET condition_data=$2::jsonb WHERE fee_row_id=$1',
+        [rowId,JSON.stringify({published_terms:value.publishedTerms})]);
       return database.query(`INSERT INTO knowledge.fee_components
         (fact_id, fee_row_id, component_code, amount, currency_code, payment_frequency, refundable, mandatory)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (fact_id) DO UPDATE SET
@@ -786,7 +789,7 @@ async function promoteFact(database, corpus, runId, spec) {
   return { status: 'verified', spec, factId: identity.factId, evidenceCount: evidenceMatches.length };
 }
 
-export async function extractVerifiedFacts(database) {
+export async function extractVerifiedFacts(database,{specs:requestedSpecs}={}) {
   const corpus = await loadEvidenceCorpus(database);
   await seedDimensions(database);
   const eligibleSourceCount = rows(await database.query(`SELECT COUNT(*)::int AS count FROM knowledge.sources
@@ -798,13 +801,13 @@ export async function extractVerifiedFacts(database) {
     VALUES ($1,$2,$3,$4,$5)`, [runId, PIPELINE_VERSION, ACTIVE_YEAR, eligibleSourceCount, activeSourceCount]);
   const outcomes = [];
   try {
-    const specs = allSpecs();
+    const specs = requestedSpecs || allSpecs();
     const concurrency = 8;
     for (let index = 0; index < specs.length; index += concurrency) {
       const batch = specs.slice(index, index + concurrency);
       outcomes.push(...await Promise.all(batch.map((spec) => promoteFact(database, corpus, runId, spec))));
     }
-    for (const [factType, sourceId, reasonCode, reasonDetail] of deferredCandidates) {
+    for (const [factType, sourceId, reasonCode, reasonDetail] of requestedSpecs?[]:deferredCandidates) {
       const page = (corpus.get(sourceId) || [])[0];
       const status = reasonCode.includes('CONFLICT') ? 'conflict' :
         reasonCode.includes('AMBIGUOUS') ? 'low_confidence' : 'rejected';
@@ -822,7 +825,8 @@ export async function extractVerifiedFacts(database) {
       conflict_count=$7,completed_at=NOW(),metadata=$8 WHERE extraction_run_id=$1`,
     [runId, counts.rejected ? 'partially_succeeded' : 'succeeded', outcomes.length,
       counts.verified || 0, counts.rejected || 0, counts.low_confidence || 0,
-      counts.conflict || 0, JSON.stringify({ noModelMemory: true, restrictedSourcesExcluded: true })]);
+      counts.conflict || 0, JSON.stringify({ noModelMemory: true, restrictedSourcesExcluded: true,
+        extractionScope:requestedSpecs?'selected_facts':'full_catalogue' })]);
     return { runId, eligibleSourceCount, activeSourceCount, counts, outcomes };
   } catch (error) {
     await database.query(`UPDATE knowledge.fact_extraction_runs SET status='failed', completed_at=NOW(),

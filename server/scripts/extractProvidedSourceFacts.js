@@ -1,0 +1,12 @@
+import dotenv from 'dotenv';
+import {getKnowledgeDatabase} from '../db/knowledge.js';
+import {extractVerifiedFacts} from '../knowledge/facts/stage6Extractor.js';
+import {providedSourceSpecs,phdPublishedFeeTerms} from '../knowledge/facts/providedSourceSpecs.js';
+dotenv.config({path:'server/.env',quiet:true});
+const database=getKnowledgeDatabase();
+const pages=await database.query("SELECT ep.normalized_text FROM knowledge.extracted_pages ep JOIN knowledge.extracted_documents ed USING(extracted_document_id) WHERE ep.source_id=$1 AND ed.is_active AND ed.extraction_status='succeeded'",['svpcet-user-knowledge-base-2026-27-md']);
+const text=pages.map(p=>p.normalized_text).join(' ').replace(/\s+/g,' ');
+for(const statement of phdPublishedFeeTerms.match(/[^.]+\./g)||[])if(!text.includes(statement.trim()))throw Error('Published PhD fee terms no longer match the active extracted source.');
+const result=await extractVerifiedFacts(database,{specs:providedSourceSpecs});
+console.log(JSON.stringify({runId:result.runId,counts:result.counts,outcomes:result.outcomes.map(r=>({status:r.status,factId:r.factId,field:r.spec.fieldKey,reused:r.reused||false}))},null,2));
+if(result.counts.verified!==providedSourceSpecs.length)process.exitCode=1;

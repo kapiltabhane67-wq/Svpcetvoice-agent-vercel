@@ -126,11 +126,15 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
           'SVPCET Central Library facilities books periodicals e-books e-journals library resources',
           'SVPCET campus laboratories labs sports hostel gymnasium medical student support facilities'
         ]:null;
-        const ragOptions={query:expandedQueries?.[0]||valid.question,normalizedEntities:context,intent:plan.intent,
+        const ragOptions={query:plan.bvocDocumentQuery
+            ?'B.Voc final new-admission intake was 2025; no new B.Voc admissions after 2025; discontinued from 2026 onward'
+            :expandedQueries?.[0]||valid.question,
+          normalizedEntities:context,intent:plan.intent,
           academicYear:context.academicYear,accessClass:'public',env:ragEnv,limit:5,
           // Older indexed chunks have no transport/facilities topic label.
           // Search their text, retaining source/year/access constraints.
-          filters:['transport','facilities','college_overview'].includes(plan.intent)?{topic:null}:{}};
+          filters:plan.bvocDocumentQuery?{sourceIds:['svpcet-user-bvoc-programme-status'],topic:null}:
+            ['transport','facilities','college_overview'].includes(plan.intent)?{topic:null}:{}};
         let rag=await timed('ragMs',async()=>{
           const first=await retriever(bounded,ragOptions);
           if(!expandedQueries||first.status==='service_unavailable')return first;
@@ -190,9 +194,14 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
             narrativeMustNotOverrideTypedFacts:true,noModelMemoryFallback:true};
           if(['ok','historical_only'].includes(result.status)) {
             const narrative=composeNarrative({question:valid.question,status:result.status,
-              evidence:result.evidence.filter(e=>e.chunkId),hybrid:plan.route==='hybrid',academicYear:context.academicYear,intent:plan.intent});
+              evidence:result.evidence.filter(e=>e.chunkId),hybrid:plan.route==='hybrid',academicYear:context.academicYear,
+              intent:plan.bvocDocumentQuery?'admission_process':plan.intent});
             result.status=narrative.status;
             result.narrativeAnswer=narrative.narrative;
+            if(plan.bvocDocumentQuery&&narrative.narrative) {
+              result.canonicalAnswer="I don't have a verified B.Voc-specific document checklist in the available college information. I won't present the Direct Second Year B.Tech diploma documents as B.Voc requirements.";
+              result.warnings.push({code:'BVOC_DOCUMENT_CHECKLIST_UNAVAILABLE'});
+            }
             if(!narrative.narrative)result.warnings.push({code:'NARRATIVE_EVIDENCE_INSUFFICIENT'});
           }
         }

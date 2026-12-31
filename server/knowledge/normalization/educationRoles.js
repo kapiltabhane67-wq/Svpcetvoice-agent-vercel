@@ -12,7 +12,7 @@ export const QUALIFICATIONS = Object.freeze([
 ]);
 const aliases=QUALIFICATIONS.flatMap(q=>q.aliases.map(alias=>({canonical:q.canonical,tokens:tokenize(alias)})))
   .sort((a,b)=>b.tokens.length-a.tokens.length);
-const backgroundBefore=/(?:after(?: completing(?: my)?| finishing(?: my)?| my| a| an)?|completed(?: my| a| an)?|finished(?: my)?|done(?: my)?|hold(?: a| an)?|have(?: a| an)?|graduated in|graduate in|qualification(?: is)?|with(?: a| an)? degree in)$/;
+const backgroundBefore=/(?:after(?: completing(?: my)?| finishing(?: my)?| my| a| an)?|completed(?: my| a| an)?|finished(?: my)?|done(?: my)?|hold(?: a| an)?|have(?: a| an)?|graduated in|graduate in|qualification(?: is)?|with(?: a| an)? degree in|my|mera|meri|mere)$/;
 const priorBranches=BRANCHES.flatMap(b=>b.aliases.map(tokenize)).sort((a,b)=>b.length-a.length);
 
 export function separateEducationRoles(text,{correction=false,knownQualification=null}={}) {

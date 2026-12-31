@@ -6,6 +6,7 @@ import {canonicalFromFacts} from '../../server/knowledge/service/canonical.js';
 import {validateKnowledgeRequest} from '../../server/knowledge/service/validation.js';
 import {createKnowledgeTraceStore} from '../../server/knowledge/service/trace.js';
 import {RESULT_STATES} from '../../server/knowledge/service/policy.js';
+import {knowledgeForConversation} from '../../client/src/voice/browserKnowledge.js';
 
 const snapshot={generation:'test-generation',academicYear:'2026-27',embeddingModel:'gemini-embedding-2',embeddingDimension:768};
 const evidence=(id='s1',priority=10)=>({evidenceId:`ev_${id}`,sourceId:id,sourceVersionId:`${id}_v1`,sourceUrl:'https://www.stvincentngp.edu.in/admissions',sourceTitle:'Official source',page:1,
@@ -58,6 +59,24 @@ test('correction and programme switch replace stale state; explicit current year
   assert.equal(current.updatedContext.academicYear,'2026-27');
   const reset=await service({question:'reset',conversationContext:{program:'btech',academicYear:'2025-26'}});
   assert.equal(reset.updatedContext.program,null);assert.equal(reset.updatedContext.academicYear,'2026-27');
+});
+
+test('B.Voc document answers never substitute B.Tech DSY documents or CAP steps',async()=>{
+  let seen;
+  const source=ragChunk({sourceId:'svpcet-user-bvoc-programme-status',sourceVersionId:'bvoc-v1',
+    sourceTitle:'SVPCET B.Voc Programme Status (user-provided)',sourceUrl:'user-provided://svpcet/bvoc-final-intake-2025',
+    text:'The 2025 intake was the final B.Voc intake at SVPCET, Nagpur. The college discontinued B.Voc for new admissions from 2026 onward. This status applies only to new admissions; it does not mean students who were already enrolled were withdrawn. After the 2025 intake, the college stopped accepting new B.Voc students.'});
+  const repository={snapshot:async()=>snapshot,conflicts:async()=>[],facts:async()=>[]};
+  const service=createKnowledgeService({repository,retriever:async(_db,options)=>{seen=options;return {status:'ok',evidence:[source],candidatesConsidered:1,warnings:[]};}});
+  const result=await service({question:'What documents are required for B.Voc admission?'});
+  assert.equal(result.status,'ok');assert.equal(result.intent,'documents');
+  assert.deepEqual(seen.filters.sourceIds,['svpcet-user-bvoc-programme-status']);
+  assert.match(result.canonicalAnswer,/don't have a verified B\.Voc-specific document checklist/i);
+  assert.doesNotMatch(result.canonicalAnswer,/submit diploma|CAP steps/i);
+  assert.ok(result.evidence.every(e=>e.sourceId==='svpcet-user-bvoc-programme-status'));
+  const voice=knowledgeForConversation(result);
+  assert.match(voice.responseGuidance,/do not substitute Direct Second Year B\.Tech documents/i);
+  assert.match(voice.rules,/do not say sources conflict/i);
 });
 
 test('AI course ambiguity stays separate from no verified answer',async()=>{

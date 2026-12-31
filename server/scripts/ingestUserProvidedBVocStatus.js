@@ -130,6 +130,19 @@ for (const question of [
     ) || false
   });
 }
+const documentsQuestion = 'What documents are required for B.Voc admission?';
+const documentsResponse = await queryKnowledge({ question: documentsQuestion });
+retrievalChecks.push({
+  question: documentsQuestion,
+  status: documentsResponse.status,
+  answer: documentsResponse.canonicalAnswer,
+  citedSourceIds: [...new Set(documentsResponse.evidence.map((evidence) => evidence.sourceId))],
+  citedSourceTitles: [...new Set(documentsResponse.evidence.map((evidence) => evidence.sourceTitle))],
+  citedThisSource: documentsResponse.evidence.some((evidence) => evidence.sourceId === sourceId),
+  onlyThisSource: documentsResponse.evidence.length > 0 && documentsResponse.evidence.every((evidence) => evidence.sourceId === sourceId),
+  refusesUnverifiedChecklist: /don't have a verified B\.Voc-specific document checklist/i.test(documentsResponse.canonicalAnswer || ''),
+  refusesBtechSubstitution: /won't present the Direct Second Year B\.Tech diploma documents/i.test(documentsResponse.canonicalAnswer || '')
+});
 
 console.log(JSON.stringify({
   sourceId,
@@ -143,4 +156,6 @@ console.log(JSON.stringify({
 }, null, 2));
 
 if (indexed.status !== 'succeeded' || !stored?.[0]?.retrievable_chunks
-  || retrievalChecks.some((check) => !check.citedThisSource || !check.endsWithPastTenseClosure)) process.exitCode = 1;
+  || retrievalChecks.slice(0, 2).some((check) => !check.citedThisSource || !check.endsWithPastTenseClosure)
+  || !retrievalChecks[2]?.citedThisSource || !retrievalChecks[2]?.onlyThisSource
+  || !retrievalChecks[2]?.refusesUnverifiedChecklist || !retrievalChecks[2]?.refusesBtechSubstitution) process.exitCode = 1;

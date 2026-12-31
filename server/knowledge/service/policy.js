@@ -22,9 +22,12 @@ export function planKnowledgeRoute(question,normalization) {
   // B.Voc has a user-confirmed discontinued-admissions status, not a current
   // typed intake or eligibility table. Route status and availability questions
   // to the cited RAG source instead of asking the user to repeat the programme.
+  const bvocDocumentQuery=c.program==='bvoc'&&intent==='documents';
   const bvocStatus=c.program==='bvoc'&&!numeric&&
+    ['admission_process','admission_overview','eligibility','intake','programme'].includes(intent)&&
     /\b(admission|admissions|accepting|apply|intake|available|discontinued|stopped|offered|programme|program)\b/.test(text);
-  if(bvocStatus) { intent='admission_process'; route='rag'; }
+  if(bvocDocumentQuery)route='rag';
+  else if(bvocStatus) { intent='admission_process'; route='rag'; }
   if(independentTopic && intent!=='contact') {
     intent=independentTopic;
     // No typed transport charge/placement metric exists yet. Never substitute
@@ -81,7 +84,7 @@ export function planKnowledgeRoute(question,normalization) {
     /duration|minutes/.test(text)?'duration_minutes':/marks/.test(text)?'total_marks':null):null;
   const fieldTerms=c.program==='phd'&&numeric&&!pet&&!vacancy?
     [...text.matchAll(/\b(credits?|slides?|hours?|duration|marks|percentage)\b/g)].map(m=>m[1].replace(/s$/,'')):[];
-  return {route,intent,types,missing:[...new Set(missing)],conflictTopics,vacancy,requiredValueField,fieldTerms,
+  return {route,intent,types,missing:[...new Set(missing)],conflictTopics,vacancy,requiredValueField,fieldTerms,bvocDocumentQuery,
     isolatedScope:hostel||intent==='contact', question:text,
     requiresExact:numeric || route!=='rag'};
 }

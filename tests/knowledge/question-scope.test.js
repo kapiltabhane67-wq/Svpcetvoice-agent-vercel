@@ -45,6 +45,15 @@ test('B.Voc admission status uses RAG and does not ask which programme',()=>{
     assert.deepEqual(p.missing,[],question);
   }
 });
+
+test('B.Voc document questions stay document questions and route only to B.Voc evidence',()=>{
+  const {n,p}=plan('What documents are required for B.Voc admission?',{});
+  assert.equal(n.updatedContext.program,'bvoc');
+  assert.equal(p.intent,'documents');
+  assert.equal(p.route,'rag');
+  assert.equal(p.bvocDocumentQuery,true);
+  assert.deepEqual(p.missing,[]);
+});
 for(const q of ['What is the fee?','What documents are needed?','What is eligibility?','What is the sanctioned intake?','What is course duration?','What is the deadline?','What is the cutoff?'])test(`applicability is NOT broadened for ${q}`,()=>{
   const {s}=plan(q);assert.equal(s.context.admissionRoute,'direct_second_year');assert.equal(s.context.category,'obc');
 });

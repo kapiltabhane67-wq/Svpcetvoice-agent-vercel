@@ -137,7 +137,8 @@ export function normalizeKnowledgeQuery({
     ? createConversationContext({ activeAcademicYear: activeAcademicYear || context.academicYear, initial: context, env })
     : createConversationContext({ activeAcademicYear, env });
   const tokens = tokenize(text);
-  const correction = hasAnyPhrase(tokens, CORRECTION_PHRASES);
+  const hindiProgrammeCorrection = /क्यों.{0,120}बात|(?:हम|अपन).{0,120}बात कर रहे थे/i.test(String(text || ''));
+  const correction = hasAnyPhrase(tokens, CORRECTION_PHRASES) || hindiProgrammeCorrection;
   const resetRequested = hasAnyPhrase(tokens, RESET_PHRASES);
   const baseContext = resetRequested
     ? resetConversationContext(currentContext, activeAcademicYear || currentContext.academicYear)

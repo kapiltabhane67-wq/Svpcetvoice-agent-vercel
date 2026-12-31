@@ -19,7 +19,7 @@ test('programme aliases resolve to canonical identifiers', () => {
   const cases = [
     ['b tech', 'btech'], ['btech', 'btech'], ['B.Tech', 'btech'], ['BTEC', 'btech'],
     ['M.Tech', 'mtech'], ['BBA', 'bba'], ['BCA', 'bca'], ['MBA', 'mba'],
-    ['MCA', 'mca'], ['Ph.D.', 'phd'], ['B.Voc', 'bvoc'], ['Bachelor of Vocation', 'bvoc']
+    ['MCA', 'mca'], ['Ph.D.', 'phd'], ['B.Voc', 'bvoc'], ['Bachelor of Vocation', 'bvoc'], ['बीवोक', 'bvoc'], ['Vivo', 'bvoc']
   ];
   for (const [query, expected] of cases) {
     assert.equal(resolve(query).resolved.program, expected, query);
@@ -234,6 +234,18 @@ test('explicit programme changes clear incompatible branch and route state', () 
   assert.equal(mca.updatedContext.branch, null);
   assert.equal(mca.updatedContext.admissionRoute, null);
   assert.deepEqual(mca.missing, []);
+});
+
+test('Hindi B.Voc correction replaces stale B.Tech DSY context and keeps diploma as qualification',()=>{
+  const stale={program:'btech',admissionRoute:'direct_second_year',lastIntent:'admission_process'};
+  const correction=resolve('तूने बीटेक के बारे में क्यों बात कर रहा है? अपन तो बीवोक के बारे में बात कर रहे थे ना?',stale);
+  assert.equal(correction.correction,true);
+  assert.equal(correction.updatedContext.program,'bvoc');
+  assert.equal(correction.updatedContext.admissionRoute,null);
+  assert.equal(correction.ambiguities.length,0);
+  const qualification=resolve('Vivo ke liye jo chahiye, wahi mera diploma hai');
+  assert.equal(qualification.updatedContext.program,'bvoc');
+  assert.equal(qualification.updatedContext.qualification,'diploma');
 });
 
 test('context reset clears stale state but retains the centralized academic year', () => {

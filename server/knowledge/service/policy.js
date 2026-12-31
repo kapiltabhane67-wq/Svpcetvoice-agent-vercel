@@ -25,7 +25,7 @@ export function planKnowledgeRoute(question,normalization) {
   const bvocDocumentQuery=c.program==='bvoc'&&intent==='documents';
   const bvocStatus=c.program==='bvoc'&&!numeric&&
     ['admission_process','admission_overview','eligibility','intake','programme'].includes(intent)&&
-    /\b(admission|admissions|eligibility|eligible|accepting|apply|intake|available|discontinued|stopped|offered|programme|program)\b/.test(text);
+    (intent==='eligibility'||/\b(admission|admissions|eligibility|eligible|accepting|apply|intake|available|discontinued|stopped|offered|programme|program)\b/.test(text));
   if(bvocDocumentQuery)route='rag';
   else if(bvocStatus) { intent='admission_process'; route='rag'; }
   if(independentTopic && intent!=='contact') {
@@ -84,7 +84,7 @@ export function planKnowledgeRoute(question,normalization) {
     /duration|minutes/.test(text)?'duration_minutes':/marks/.test(text)?'total_marks':null):null;
   const fieldTerms=c.program==='phd'&&numeric&&!pet&&!vacancy?
     [...text.matchAll(/\b(credits?|slides?|hours?|duration|marks|percentage)\b/g)].map(m=>m[1].replace(/s$/,'')):[];
-  return {route,intent,types,missing:[...new Set(missing)],conflictTopics,vacancy,requiredValueField,fieldTerms,bvocDocumentQuery,
+  return {route,intent,types,missing:[...new Set(missing)],conflictTopics,vacancy,requiredValueField,fieldTerms,bvocDocumentQuery,bvocStatus,
     isolatedScope:hostel||intent==='contact', question:text,
     requiresExact:numeric || route!=='rag'};
 }

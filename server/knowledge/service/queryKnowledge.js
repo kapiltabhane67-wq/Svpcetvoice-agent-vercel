@@ -130,7 +130,7 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
           'SVPCET Central Library facilities books periodicals e-books e-journals library resources',
           'SVPCET campus laboratories labs sports hostel gymnasium medical student support facilities'
         ]:null;
-        const ragOptions={query:plan.bvocDocumentQuery
+        const ragOptions={query:plan.bvocDocumentQuery||plan.bvocStatus
             ?'B.Voc final new-admission intake was 2025; no new B.Voc admissions after 2025; discontinued from 2026 onward'
             :documentFallback?`${context.program} admission documents required checklist`:
               expandedQueries?.[0]||valid.question,
@@ -138,7 +138,7 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
           academicYear:context.academicYear,accessClass:'public',env:ragEnv,limit:5,
           // Older indexed chunks have no transport/facilities topic label.
           // Search their text, retaining source/year/access constraints.
-          filters:plan.bvocDocumentQuery?{sourceIds:['svpcet-user-bvoc-programme-status'],topic:null}:
+          filters:plan.bvocDocumentQuery||plan.bvocStatus?{sourceIds:['svpcet-user-bvoc-programme-status'],topic:null}:
             documentFallback?{topic:null,documentChecklist:true}:
             ['transport','facilities','college_overview'].includes(plan.intent)?{topic:null}:{}};
         let rag=await timed('ragMs',async()=>{

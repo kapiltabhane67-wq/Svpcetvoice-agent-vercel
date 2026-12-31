@@ -15,6 +15,17 @@ const resolve = (text, context) => normalizeKnowledgeQuery({
   activeAcademicYear: ACTIVE_YEAR
 });
 
+test('English documentation and Hinglish requests replace the previous topic',()=>{
+  for(const text of ['MBA ke liye kaunse kagaz lagenge','MBA ke kaagaz batao','MBA ke dastavez batao','MBA ke dastavej chahiye','MBA documentation']){
+    const r=resolve(text,{program:'btech',admissionRoute:'direct_second_year',lastIntent:'eligibility'});
+    assert.equal(r.intent,'documents',text);assert.equal(r.updatedContext.program,'mba');assert.equal(r.updatedContext.admissionRoute,null);
+  }
+  for(const text of ['MCA mein admission ke liye kya yogyata chahiye','MCA ki patrata kya hai']){
+    const r=resolve(text,{program:'mba',lastIntent:'documents'});
+    assert.equal(r.intent,'eligibility',text);assert.equal(r.updatedContext.program,'mca');
+  }
+});
+
 test('programme aliases resolve to canonical identifiers', () => {
   const cases = [
     ['b tech', 'btech'], ['btech', 'btech'], ['B.Tech', 'btech'], ['BTEC', 'btech'],

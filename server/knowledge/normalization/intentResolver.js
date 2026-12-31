@@ -1,12 +1,12 @@
 import { tokenize, tokensMatchAt } from './text.js';
 
 const INTENT_RULES = Object.freeze([
-  { intent: 'eligibility', priority: 100, phrases: ['eligibility', 'eligible', 'qualification', 'criteria', 'can i apply', 'can i get', 'can i join', 'can i take admission', 'am i eligible', 'minimum marks', 'minimum percentage', 'required subjects'] },
+  { intent: 'eligibility', priority: 100, phrases: ['eligibility', 'eligible', 'qualification', 'criteria', 'yogyata', 'patrata', 'apply kar sakta', 'apply kar sakti', 'can i apply', 'can i get', 'can i join', 'can i take admission', 'am i eligible', 'minimum marks', 'minimum percentage', 'required subjects'] },
   { intent: 'programme_code', priority: 115, phrases: ['code', 'codes', 'dte code', 'option code', 'institute code'] },
   { intent: 'duration', priority: 100, phrases: ['programme duration', 'course duration', 'how many years'] },
   { intent: 'cutoff', priority: 115, phrases: ['cutoff', 'cut off', 'cut offs', 'cutoffs'] },
   { intent: 'fee', priority: 100, phrases: ['fee', 'fees', 'cost', 'charges', 'fee structure'] },
-  { intent: 'documents', priority: 100, phrases: ['document', 'documents', 'certificate', 'certificates', 'papers', 'checklist'] },
+  { intent: 'documents', priority: 100, phrases: ['document', 'documents', 'documentation', 'dastavez', 'dastavej', 'kagaz', 'kaagaz', 'certificate', 'certificates', 'papers', 'checklist'] },
   { intent: 'intake', priority: 100, phrases: ['intake', 'sanctioned intake', 'seat intake', 'how many seats', 'seats'] },
   { intent: 'entrance_exam', priority: 100, phrases: ['entrance exam', 'entrance examination', 'exam required', 'which exam', 'cet exam'] },
   { intent: 'deadline', priority: 110, phrases: ['deadline', 'last date', 'closing date'] },

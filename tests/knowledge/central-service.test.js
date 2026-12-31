@@ -38,6 +38,16 @@ function setup({facts=[],rag={status:'ok',evidence:[ragChunk()]},conflicts=[],ge
   return {service,calls,repository};
 }
 
+test('B.Voc eligibility and availability use the programme-status source',async()=>{
+  for(const question of ['B.Voc eligibility','Is B.Voc accepting admissions?']){
+    let options;
+    const {service}=setup({retriever:async(_db,request)=>{options=request;return {status:'not_found',evidence:[]};}});
+    await service({question});
+    assert.deepEqual(options.filters.sourceIds,['svpcet-user-bvoc-programme-status']);
+    assert.match(options.query,/2025/);
+  }
+});
+
 test('central contract contains exactly eight approved semantic states',()=>assert.deepEqual(RESULT_STATES,
   ['ok','needs_clarification','not_found','historical_only','low_confidence','conflict','service_unavailable','restricted']));
 

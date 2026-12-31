@@ -59,6 +59,11 @@ test('provided PhD fees retain original payment conditions and never invent a fu
   assert.match(r.canonicalAnswer,/second year onward/);assert.match(r.canonicalAnswer,/50 per day may apply/);
   assert.doesNotMatch(r.canonicalAnswer,/55,000|total payable.*55/);
   assert.ok(r.answerGeneration.validationExpectations.every(e=>r.canonicalAnswer.includes(e.formattedText)));
+  const followup=await service({question:'aur instalments kab deni hain?',conversationContext:r.updatedContext});
+  assert.equal(followup.intent,'fee');assert.equal(followup.status,'ok');assert.equal(followup.updatedContext.program,'phd');
+  assert.match(followup.canonicalAnswer,/15 June and 15 December/);
+  const unsupported=await setup({facts:[fact({category_id:'open_oms',gender_scope:'all'})]}).service({question:'BTech first year open instalment amount'});
+  assert.equal(unsupported.status,'not_found');assert.deepEqual(unsupported.facts,[]);
 });
 
 test('central contract contains exactly eight approved semantic states',()=>assert.deepEqual(RESULT_STATES,

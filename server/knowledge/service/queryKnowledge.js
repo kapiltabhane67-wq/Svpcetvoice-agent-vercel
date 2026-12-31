@@ -117,6 +117,10 @@ export function createKnowledgeService({ database,repository,retriever=retrieveE
         result.status=structured.status;result.type='structured_fact';
         const generated=canonicalFromFacts(structured.selected,{...plan,answerScope:scope},context,result.status);
         result.canonicalAnswer=generated?.text||null;
+        if(plan.intent==='fee'&&!generated&&result.status==='ok'){
+          result.status='not_found';result.facts=[];result.evidence=[];
+          result.warnings.push({code:'REQUESTED_FEE_COMPONENT_NOT_PUBLISHED'});
+        }
         result.qualificationAssessment=generated?.qualificationAssessment||null;
         if(generated)result.answerGeneration={generatedFromAssertionIds:generated.generatedFromAssertionIds,validationExpectations:generated.validationExpectations,templateVersion:generated.templateVersion};
       } else {

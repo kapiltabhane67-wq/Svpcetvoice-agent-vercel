@@ -38,13 +38,15 @@ export function canonicalFromFacts(facts,{intent,question,answerScope},context,s
   const assessment=intent==='eligibility'?qualificationAssessment(facts,context):null;
   if(assessment?.referenceQualifications.length)spoken=facts.filter(f=>assessment.generatedFromAssertionIds.includes(f.fact_id));
   if(intent==='fee'&&context.program!=='phd') {
-    const field=/\btuition\b/.test(question)?'tuition_fee':/\bdevelopment\b/.test(question)?'development_fee':
+    const field=/\binstal[l]?ments?\b/.test(question)?'instalment':/\bregistration\b/.test(question)?'registration_fee':
+      /\blate\b/.test(question)?'late_fee_per_day':/\btuition\b/.test(question)?'tuition_fee':/\bdevelopment\b/.test(question)?'development_fee':
       /\b(caution|deposit)\b/.test(question)?'caution_money':/\b(total|payable|pay)\b/.test(question)?
         (context.board==='maharashtra_state_board'?'total_amount_msb':context.board?'total_amount_omb':null):'full_fee';
     if(field)spoken=facts.filter(f=>f.field_key===field);
   }
   if(intent==='fee'&&context.program==='phd'){
-    const field=/registration/.test(question)?'registration_fee':/late|delay/.test(question)?'late_fee_per_day':
+    const field=/tuition/.test(question)?'tuition_fee':/development/.test(question)?'development_fee':
+      /total|full fee|payable/.test(question)?'full_fee':/registration/.test(question)?'registration_fee':/late|delay/.test(question)?'late_fee_per_day':
       /instal[l]?ment/.test(question)?'instalment':/annual|yearly|per year/.test(question)?'annual_fee':null;
     if(field)spoken=facts.filter(f=>f.field_key===field);
   }
